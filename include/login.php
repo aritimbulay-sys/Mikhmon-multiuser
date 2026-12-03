@@ -45,7 +45,15 @@ if (substr($_SERVER["REQUEST_URI"], -9) == "login.php") { header("Location:./");
   }
   .mk-field input:focus { border-color: var(--mk-accent); box-shadow: 0 0 0 3px rgba(34,211,238,.15); }
   .mk-field input[name=user] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8db0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c0-4 4-6 8-6s8 2 8 6'/%3E%3C/svg%3E"); }
-  .mk-field input[name=pass] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8db0' stroke-width='2' stroke-linecap='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E"); }
+  .mk-field input[name=pass] { padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8db0' stroke-width='2' stroke-linecap='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E"); }
+  .mk-pass-wrap { position: relative; }
+  .mk-pass-toggle {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: transparent !important; border: 0 !important; box-shadow: none !important;
+    color: var(--mk-muted) !important; padding: 6px 8px !important; margin: 0 !important;
+    min-height: 0 !important; cursor: pointer; line-height: 1; font-size: 15px;
+  }
+  .mk-pass-toggle:hover { color: var(--mk-accent) !important; filter: none !important; }
   .mk-btn {
     width: 100%; padding: 11px; margin-top: 6px; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-weight: 600;
     background: linear-gradient(135deg, #3b82f6, #22d3ee); color: #04111f;
@@ -101,10 +109,29 @@ if (substr($_SERVER["REQUEST_URI"], -9) == "login.php") { header("Location:./");
         </div>
         <div class="mk-field">
           <label><?= isset($_password) ? $_password : 'Password'; ?></label>
-          <input type="password" name="pass" placeholder="<?= isset($_password) ? $_password : 'Password'; ?>" required="1" />
+          <div class="mk-pass-wrap">
+            <input type="password" name="pass" id="mk-login-pass" placeholder="<?= isset($_password) ? $_password : 'Password'; ?>" required="1" />
+            <button type="button" class="mk-pass-toggle" id="mk-pass-toggle" aria-label="Tampilkan password" title="Tampilkan / sembunyikan password">
+              <i class="fa fa-eye"></i>
+            </button>
+          </div>
         </div>
         <button class="mk-btn" type="submit" name="login" value="1"><?= isset($_login) ? $_login : 'Login'; ?></button>
       </form>
     </div>
   </div>
 </div>
+<script>
+(function () {
+  var btn = document.getElementById('mk-pass-toggle');
+  var inp = document.getElementById('mk-login-pass');
+  if (btn && inp) {
+    btn.addEventListener('click', function () {
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      var ic = btn.querySelector('i');
+      if (ic) { ic.className = show ? 'fa fa-eye-slash' : 'fa fa-eye'; }
+    });
+  }
+})();
+</script>
