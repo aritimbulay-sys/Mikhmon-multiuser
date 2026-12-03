@@ -307,56 +307,58 @@ hr { border-color: var(--mk-line) !important; }
   filter: brightness(1.1);
 }
 
-/* Sidebar tertutup: hanya ikon yang tampil */
-body.mk-collapsed .sidenav {
-  width: 64px !important;
-  overflow-x: hidden !important;
-  border-right: 1px solid var(--mk-line) !important;
-}
-body.mk-collapsed #main {
-  margin-left: 64px !important;
-}
-body.mk-collapsed .sidenav .menu {
-  display: flex !important;
-  justify-content: center;
-  font-size: 0;
-  padding: 11px 0 !important;
-  margin: 2px 6px !important;
-}
-body.mk-collapsed .sidenav .menu i {
-  font-size: 18px !important;
-  margin: 0 !important;
-}
-body.mk-collapsed .sidenav > .card-header,
-body.mk-collapsed .sidenav .spa,
-body.mk-collapsed .sidenav .dropdown-container,
-body.mk-collapsed .sidenav .mk-me > div {
-  display: none !important;
-}
-body.mk-collapsed .sidenav .mk-me {
-  justify-content: center;
-  padding: 4px 0 8px;
-}
-body.mk-collapsed .sidenav .mk-me .fa-user-circle {
-  font-size: 26px;
-}
-body.mk-collapsed .sidenav .mk-sidefoot {
-  padding: 8px 6px 10px;
-}
-body.mk-collapsed .sidenav .mk-sidefoot a {
-  justify-content: center;
-  font-size: 0;
-  padding: 10px 0 !important;
-}
-body.mk-collapsed .sidenav .mk-sidefoot a i {
-  font-size: 18px;
-}
-body.mk-collapsed .sidenav .mk-theme-cycle {
-  font-size: 0;
-  padding: 9px 0 !important;
-}
-body.mk-collapsed .sidenav .mk-theme-cycle i {
-  font-size: 18px;
+/* Sidebar tertutup: hanya ikon yang tampil (khusus desktop > 800px) */
+@media (min-width: 801px) {
+  body.mk-collapsed .sidenav {
+    width: 64px !important;
+    overflow-x: hidden !important;
+    border-right: 1px solid var(--mk-line) !important;
+  }
+  body.mk-collapsed #main {
+    margin-left: 64px !important;
+  }
+  body.mk-collapsed .sidenav .menu {
+    display: flex !important;
+    justify-content: center;
+    font-size: 0;
+    padding: 11px 0 !important;
+    margin: 2px 6px !important;
+  }
+  body.mk-collapsed .sidenav .menu i {
+    font-size: 18px !important;
+    margin: 0 !important;
+  }
+  body.mk-collapsed .sidenav > .card-header,
+  body.mk-collapsed .sidenav .spa,
+  body.mk-collapsed .sidenav .dropdown-container,
+  body.mk-collapsed .sidenav .mk-me > div {
+    display: none !important;
+  }
+  body.mk-collapsed .sidenav .mk-me {
+    justify-content: center;
+    padding: 4px 0 8px;
+  }
+  body.mk-collapsed .sidenav .mk-me .fa-user-circle {
+    font-size: 26px;
+  }
+  body.mk-collapsed .sidenav .mk-sidefoot {
+    padding: 8px 6px 10px;
+  }
+  body.mk-collapsed .sidenav .mk-sidefoot a {
+    justify-content: center;
+    font-size: 0;
+    padding: 10px 0 !important;
+  }
+  body.mk-collapsed .sidenav .mk-sidefoot a i {
+    font-size: 18px;
+  }
+  body.mk-collapsed .sidenav .mk-theme-cycle {
+    font-size: 0;
+    padding: 9px 0 !important;
+  }
+  body.mk-collapsed .sidenav .mk-theme-cycle i {
+    font-size: 18px;
+  }
 }
 
 /* Mode terang: teks yang sebelumnya berwarna terang dari tema gelap */
@@ -543,4 +545,142 @@ body.mk-collapsed #brand {
 }
 #navbar .navbar-right select {
   margin-top: 0 !important;
+}
+
+/* Backdrop drawer mobile */
+#mk-nav-backdrop {
+  display: none;
+  position: fixed;
+  inset: 51px 0 0 0;
+  background: rgba(2, 6, 23, 0.58);
+  z-index: 1040;
+}
+#mk-nav-backdrop.show {
+  display: block;
+}
+
+/* Responsif untuk layar HP & tablet (<= 800px) */
+@media (max-width: 800px) {
+  body.mk-collapsed .sidenav {
+    width: 0 !important;
+    border-right: 0 !important;
+    overflow: hidden !important;
+  }
+  body.mk-collapsed #main,
+  #main {
+    margin-left: 0 !important;
+    padding: 10px 8px !important;
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+  body:not(.mk-collapsed) .sidenav {
+    position: fixed !important;
+    top: 51px !important;
+    left: 0 !important;
+    width: 250px !important;
+    height: calc(100vh - 51px) !important;
+    z-index: 1050 !important;
+    overflow-y: auto !important;
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.45) !important;
+  }
+  .sidenav a,
+  .sidenav .dropdown-btn {
+    padding: 11px 14px !important;
+    font-size: 14px !important;
+  }
+  #navbar.navbar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 0 10px !important;
+    gap: 8px !important;
+  }
+  .navbar .navbar-left {
+    padding-left: 0 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 6px !important;
+  }
+  #openNav, #closeNav {
+    padding: 8px 10px !important;
+    font-size: 18px !important;
+  }
+  #cpage {
+    font-size: 13px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 130px !important;
+    padding: 0 4px !important;
+  }
+  #navbar .navbar-right {
+    position: static !important;
+    height: 51px !important;
+    padding-right: 0 !important;
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+  }
+  #navbar .navbar-right select {
+    max-width: 135px !important;
+    font-size: 13px !important;
+    padding: 5px 8px !important;
+    height: 34px !important;
+  }
+  .row {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .col-1, .col-2, .col-3, .col-4, .col-5, .col-6, .col-7, .col-8, .col-9, .col-10, .col-11, .col-12 {
+    width: 100% !important;
+    float: none !important;
+    padding: 4px 0 !important;
+  }
+  .col-3.col-box-6 {
+    width: 50% !important;
+    float: left !important;
+    padding: 4px !important;
+    box-sizing: border-box !important;
+  }
+  .card {
+    margin-bottom: 10px !important;
+  }
+  .card-header {
+    padding: 10px 12px !important;
+  }
+  .card-body {
+    padding: 10px !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .btn, button, input[type="submit"], input[type="button"] {
+    min-height: 36px;
+  }
+  .form-control,
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  input[type="email"],
+  input[type="date"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  .navbar select {
+    font-size: 13px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  #brand {
+    width: 28px !important;
+    height: 28px !important;
+    background-image: url('../img/favicon.svg?v=1') !important;
+    background-position: center !important;
+  }
+  #navbar .navbar-right a[title="Idle Timeout"] {
+    display: none !important;
+  }
+  #cpage {
+    max-width: 95px !important;
+  }
 }

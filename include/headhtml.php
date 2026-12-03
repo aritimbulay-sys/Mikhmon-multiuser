@@ -35,7 +35,7 @@ error_reporting(0);
 		<!-- Mikhmon UI -->
 		<link rel="stylesheet" href="css/mikhmon-ui.<?= $theme; ?>.min.css">
 		<!-- Tema tambahan Mikhmon multi-user -->
-		<link rel="stylesheet" href="css/mk-theme.css?v=31">
+		<link rel="stylesheet" href="css/mk-theme.css?v=32">
 		<script>
 		(function () {
 			var key = 'mk-theme';
@@ -84,15 +84,30 @@ error_reporting(0);
 				cycleLabel();
 				var sn = document.getElementById('sidenav');
 				if (sn) {
+					var bd = document.createElement('div');
+					bd.id = 'mk-nav-backdrop';
+					document.body.appendChild(bd);
+					bd.addEventListener('click', function () {
+						var cn = document.getElementById('closeNav');
+						if (cn) { cn.click(); }
+					});
 					sn.querySelectorAll('a').forEach(function (a) {
 						if (!a.getAttribute('title')) { a.setAttribute('title', a.textContent.trim()); }
+						a.addEventListener('click', function () {
+							if (window.innerWidth <= 800 && a.getAttribute('href') && a.getAttribute('href') !== 'javascript:void(0)') {
+								var cn = document.getElementById('closeNav');
+								if (cn) { cn.click(); }
+							}
+						});
 					});
 					var syncNav = function () {
 						var closed = sn.style.width ? parseFloat(sn.style.width) === 0 : parseFloat(getComputedStyle(sn).width) === 0;
 						document.body.classList.toggle('mk-collapsed', closed);
+						bd.classList.toggle('show', !closed && window.innerWidth <= 800);
 					};
 					syncNav();
 					new MutationObserver(syncNav).observe(sn, { attributes: true, attributeFilter: ['style'] });
+					window.addEventListener('resize', syncNav);
 				}
 			});
 		})();
