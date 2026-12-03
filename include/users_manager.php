@@ -246,6 +246,48 @@ function um_set_routers($user, $routers) {
     return true;
 }
 
+function um_get_expiry($user) {
+    $u = um_get($user);
+    if (is_array($u) && isset($u['expires_at']) && is_string($u['expires_at'])) {
+        $val = trim($u['expires_at']);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $val)) {
+            return $val;
+        }
+    }
+    return '';
+}
+
+function um_set_expiry($user, $expires_at) {
+    if ($user === 'admin' || $user === 'mikhmon' || um_is_admin($user)) {
+        return false;
+    }
+    $data = um_load();
+    if (!isset($data[$user])) {
+        return false;
+    }
+    $val = trim((string)$expires_at);
+    if ($val === '') {
+        unset($data[$user]['expires_at']);
+    } elseif (preg_match('/^\d{4}-\d{2}-\d{2}$/', $val)) {
+        $data[$user]['expires_at'] = $val;
+    } else {
+        return false;
+    }
+    um_save($data);
+    return true;
+}
+
+function um_is_expired($user) {
+    if ($user === '' || um_is_admin($user)) {
+        return false;
+    }
+    $exp = um_get_expiry($user);
+    if ($exp === '') {
+        return false;
+    }
+    return date('Y-m-d') > $exp;
+}
+
 function um_my_routers($user) {
     $out = array();
     $cfg = __DIR__ . '/config.php';

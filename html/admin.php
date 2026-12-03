@@ -19,7 +19,7 @@ session_start();
 // hide all error
 error_reporting(0);
 
-ob_start("ob_gzhandler");
+// buffer handled by nginx gzip
 
 // check url
 $url = $_SERVER['REQUEST_URI'];
@@ -96,7 +96,7 @@ if ($id == "login" || substr($url, -9) == "admin.php") {
     if ($login_ok) {
       $_SESSION["mikhmon"] = $user;
       um_ensure_session_user();
-      wl_log('login', 'berhasil', $user);
+      wl_log('login', (function_exists('um_is_expired') && um_is_expired($user)) ? 'berhasil (masa berlaku habis)' : 'berhasil', $user);
       echo "<script>window.location='./admin.php?id=sessions'</script>";
     } else {
       wl_log('login_gagal', 'username: ' . $user, $user);
@@ -108,6 +108,37 @@ if ($id == "login" || substr($url, -9) == "admin.php") {
   include_once('./include/login.php');
 } elseif (!isset($_SESSION["mikhmon"])) {
   echo "<script>window.location='./admin.php?id=login'</script>";
+} elseif ($id == "logout") {
+  include_once('./include/menu.php');
+  echo "<b class='cl-w'><i class='fa fa-circle-o-notch fa-spin' style='font-size:24px'></i> Logout...</b>";
+  wl_log('logout', 'keluar');
+  session_destroy();
+  echo "<script>window.location='./admin.php?id=login'</script>";
+} elseif (function_exists('um_is_expired') && um_is_expired($_SESSION["mikhmon"])) {
+  include_once('./include/menu.php');
+  $exp_date = um_get_expiry($_SESSION["mikhmon"]);
+  ?>
+  <div class="row" style="margin-top:40px;">
+    <div class="col-12" style="max-width:560px;margin:0 auto;">
+      <div class="card" style="border:1px solid rgba(239,68,68,.45);">
+        <div class="card-header" style="background:rgba(239,68,68,.12);">
+          <h3 class="card-title" style="color:#fca5a5;"><i class="fa fa-exclamation-triangle"></i> Masa Berlaku Akun Telah Habis</h3>
+        </div>
+        <div class="card-body" style="padding:24px;line-height:1.6;">
+          <p style="margin-top:0;">
+            Halo <b><?= htmlspecialchars($_SESSION["mikhmon"]); ?></b>, masa berlaku akun Anda telah habis pada tanggal <b><?= htmlspecialchars($exp_date); ?></b>.
+          </p>
+          <p>
+            Silakan hubungi <b>Admin</b> untuk memperpanjang masa berlaku akun Anda agar dapat mengakses router kembali.
+          </p>
+          <div style="margin-top:18px;">
+            <a href="./admin.php?id=logout" class="btn bg-danger"><i class="fa fa-sign-out"></i> Logout</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <?php
 } elseif (substr($url, -1) == "/" || substr($url, -4) == ".php") {
   echo "<script>window.location='./admin.php?id=sessions'</script>";
 

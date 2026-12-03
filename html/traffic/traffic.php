@@ -28,6 +28,7 @@ $interface = $_GET['iface'];
 // load config
 include('../include/config.php');
 include('../include/readcfg.php');
+session_write_close();
 
 // routeros api
 include_once('../lib/routeros_api.class.php');

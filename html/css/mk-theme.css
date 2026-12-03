@@ -70,6 +70,7 @@ html::before {
   z-index: -1;
   pointer-events: none;
   background: var(--mk-pattern);
+  will-change: transform;
 }
 body, .wrapper, .main-container, .content-wrapper {
   background: transparent !important;

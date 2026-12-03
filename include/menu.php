@@ -201,6 +201,9 @@ if($idleto != "disable"){
 </div>
 
 <div id="sidenav" class="sidenav">
+<?php if (isset($_SESSION['mikhmon']) && function_exists('um_is_expired') && um_is_expired($_SESSION['mikhmon'])) { ?>
+  <div class="menu text-center align-middle card-header" style="border-radius:0;color:#fca5a5;"><i class="fa fa-exclamation-triangle"></i> Akun Expired</div>
+<?php } else { ?>
 <?php if (($id == "settings" && $session == "new") || $id == "settings" && $router == "new") {
 }else if ($id == "settings" || $id == "editor"|| $id == "uplogo" || $id == "connect"){
 ?>  
@@ -227,6 +230,7 @@ if($idleto != "disable"){
 <?php if (isset($_SESSION["mikhmon"]) && function_exists("um_is_admin") && um_is_admin($_SESSION["mikhmon"])) { ?><?php } ?>
 <?php } ?>
   <a href="./admin.php?id=about" class="menu <?= $sabout; ?>"><i class="fa fa-info-circle"></i> <?= $_about ?></a>
+<?php } ?>
 <?php include './include/sidefoot.php'; ?>
 </div>
 

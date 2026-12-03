@@ -20,7 +20,7 @@ session_start();
 error_reporting(0);
 // check url
 
-ob_start("ob_gzhandler");
+// buffer handled by nginx gzip
 
 
 $url = $_SERVER['REQUEST_URI'];
@@ -36,6 +36,10 @@ if (!isset($_SESSION["mikhmon"])) {
 } else {
   include_once('./include/users_manager.php');
   um_ensure_session_user();
+  if (isset($_SESSION['mikhmon']) && function_exists('um_is_expired') && um_is_expired($_SESSION['mikhmon'])) {
+    echo "<script>window.location='./admin.php?id=sessions'</script>";
+    exit;
+  }
   if (isset($_SESSION['mikhmon']) && function_exists('um_owns') && !um_owns($_SESSION['mikhmon'], $session)) {
     echo "<script>window.location='./admin.php?id=sessions'</script>";
     exit;
@@ -514,7 +518,7 @@ elseif ($ppp == "edit-profile") {
 <script src="./js/highcharts/highcharts.js"></script>
 <script src="./js/highcharts/themes/hc.<?= $theme; ?>.js"></script>
 <script src="./js/mikhmon-ui.<?= $theme; ?>.min.js"></script>
-<script src="./js/mikhmon.js?t=<?= str_replace(" ","_",date("Y-m-d H:i:s")); ?>"></script>
+<script src="./js/mikhmon.js?v=1"></script>
 
 <?php
 if ($hotspot == "dashboard" || substr(end(explode("/", $url)), 0, 8) == "?session") {
