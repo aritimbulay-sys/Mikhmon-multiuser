@@ -227,7 +227,7 @@ if (!isset($_SESSION["mikhmon"])) {
             </div>
           </div>
           </div>
-            <div class="card">
+            <div class="card mk-traffic-card">
               <div class="card-header"><h3><i class="fa fa-area-chart"></i> <?= $_traffic ?> </h3></div>
 
               <div class="card-body">
@@ -267,6 +267,7 @@ if (!isset($_SESSION["mikhmon"])) {
                     }	
 
                     $(document).ready(function() {
+                      if (window.innerWidth <= 800) { return; }
                         Highcharts.setOptions({
                           global: {
                             useUTC: false

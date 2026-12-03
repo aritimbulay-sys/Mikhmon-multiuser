@@ -644,6 +644,9 @@ body.mk-collapsed #brand {
   .card {
     margin-bottom: 10px !important;
   }
+  .mk-traffic-card {
+    display: none !important;
+  }
   .card-header {
     padding: 10px 12px !important;
   }
