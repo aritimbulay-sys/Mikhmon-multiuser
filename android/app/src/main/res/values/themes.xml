@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.BLMikhmon" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#22d3ee</item>
+        <item name="colorOnPrimary">#04111f</item>
+        <item name="colorSurface">#131b26</item>
+        <item name="android:statusBarColor">#0b1017</item>
+        <item name="android:navigationBarColor">#0b1017</item>
+        <item name="android:windowBackground">#0b1017</item>
+    </style>
+</resources>

@@ -8,3 +8,8 @@ html/img/logo-*.png
 ._*
 .DS_Store
 include/dbdata/
+
+android/local.properties
+android/*.apk
+android/.gradle/
+android/**/build/
