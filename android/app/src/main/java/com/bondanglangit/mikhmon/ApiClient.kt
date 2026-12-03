@@ -91,8 +91,8 @@ object ApiClient {
             val result = try {
                 val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     requestMethod = method
-                    connectTimeout = 8000
-                    readTimeout = 15000
+                    connectTimeout = 15000
+                    readTimeout = 45000
                     setRequestProperty("Accept", "application/json")
                     val cookie = getCookie(ctx)
                     if (cookie.isNotEmpty()) {

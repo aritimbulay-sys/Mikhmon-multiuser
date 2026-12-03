@@ -380,7 +380,8 @@ class MainActivity : AppCompatActivity() {
             RowItem("bindings", "IP Bindings", "Bypass / block MAC & IP address", "Buka", -1, JSONObject()),
             RowItem("logs", "Hotspot Log", "Log aktivitas login & hotspot MikroTik", "Buka", -1, JSONObject()),
             RowItem("dhcp", "DHCP Leases", "Daftar IP DHCP server MikroTik", "Buka", -1, JSONObject()),
-            RowItem("traffic", "Traffic Interface", "Pantau kecepatan TX/RX interface router", "Buka", -1, JSONObject())
+            RowItem("traffic", "Traffic Interface", "Pantau kecepatan TX/RX interface router", "Buka", -1, JSONObject()),
+            RowItem("scheduler", "System Scheduler", "Lihat, aktifkan/nonaktifkan & hapus scheduler", "Buka", -1, JSONObject())
         )
         if (currentRole == "admin") {
             items.add(RowItem("admin_users", "Kelola User Web (Admin)", "Tambah, edit masa berlaku & hapus user", "Admin", 1, JSONObject()))
@@ -625,6 +626,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "traffic" -> loadTrafficSub("")
+            "scheduler" -> {
+                ApiClient.get(this, "scheduler", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("scheduler") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val s = arr.getJSONObject(i)
+                        val dis = s.optBoolean("disabled", false)
+                        subRows.add(RowItem(s.optString("id"), s.optString("name"), "Interval: ${s.optString("interval")} · Next: ${s.optString("next_run")}", if (dis) "Off" else "Aktif", if (dis) 0 else 1, s))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
             "admin_users" -> {
                 ApiClient.get(this, "admin_users") { res ->
                     finishSubLoad(res)
@@ -705,6 +718,17 @@ class MainActivity : AppCompatActivity() {
                     }.show()
             }
             "traffic" -> loadTrafficSub(item.id)
+            "scheduler" -> {
+                val dis = item.raw.optBoolean("disabled", false)
+                val toggleOp = if (dis) "enable_scheduler" else "disable_scheduler"
+                val toggleLbl = if (dis) "Aktifkan" else "Nonaktifkan"
+                AlertDialog.Builder(this)
+                    .setTitle(item.title)
+                    .setItems(arrayOf(toggleLbl, "Hapus Scheduler")) { _, w ->
+                        if (w == 0) performUserAction(toggleOp, item.id) { loadSubModuleData() }
+                        else performUserAction("remove_scheduler", item.id) { loadSubModuleData() }
+                    }.show()
+            }
             "admin_users" -> showAdminUserDialog(item.raw)
         }
     }
@@ -817,7 +841,7 @@ class MainActivity : AppCompatActivity() {
         val toggleOp = if (disabled) "enable" else "disable"
         val voucherText = if (name == pass || pass.isEmpty()) "Voucher: $name\nProfile: $prof" else "User: $name\nPass: $pass\nProfile: $prof"
 
-        val options = arrayOf("Salin Kode Voucher", "Bagikan (WhatsApp/Lainnya)", "Cetak / PDF Voucher", toggleLabel, "Hapus User")
+        val options = arrayOf("Salin Kode Voucher", "Bagikan (WhatsApp/Lainnya)", "Cetak / PDF Voucher", "Edit User", "Reset Counter", toggleLabel, "Hapus User")
         AlertDialog.Builder(this)
             .setTitle(name)
             .setItems(options) { _, which ->
@@ -825,8 +849,10 @@ class MainActivity : AppCompatActivity() {
                     0 -> copyToClipboard("Voucher", voucherText)
                     1 -> shareText(voucherText)
                     2 -> printVoucherCards(listOf(name to pass), prof)
-                    3 -> performUserAction(toggleOp, item.id) { loadUsers() }
-                    4 -> {
+                    3 -> showEditUserDialog(u)
+                    4 -> performUserAction("reset_user", item.id) { loadUsers() }
+                    5 -> performUserAction(toggleOp, item.id) { loadUsers() }
+                    6 -> {
                         AlertDialog.Builder(this)
                             .setTitle("Hapus $name?")
                             .setMessage("Voucher ini akan dihapus dari MikroTik.")
@@ -859,6 +885,48 @@ class MainActivity : AppCompatActivity() {
                 toast(res.optString("error", "Gagal memproses"))
             }
         }
+    }
+
+    private fun showEditUserDialog(u: JSONObject) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etName = EditText(this).apply { hint = "Username"; setText(u.optString("name")) }
+        val etPwd = EditText(this).apply { hint = "Password"; setText(u.optString("password")) }
+        val spProf = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, profileNames)
+            val idx = profileNames.indexOf(u.optString("profile"))
+            if (idx >= 0) setSelection(idx)
+        }
+        val etLimit = EditText(this).apply { hint = "Time limit (mis. 1h)"; setText(u.optString("limit_uptime")) }
+        val etComm = EditText(this).apply { hint = "Komentar"; setText(u.optString("comment")) }
+        box.addView(etName); box.addView(etPwd); box.addView(spProf); box.addView(etLimit); box.addView(etComm)
+
+        AlertDialog.Builder(this)
+            .setTitle("Edit User: ${u.optString("name")}")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                val n = etName.text.toString().trim()
+                if (n.isEmpty()) { toast("Username wajib diisi"); return@setPositiveButton }
+                wsProgress.visibility = View.VISIBLE
+                ApiClient.post(
+                    this,
+                    "edit_user",
+                    mapOf(
+                        "session" to currentSession,
+                        "id" to u.optString("id"),
+                        "name" to n,
+                        "password" to etPwd.text.toString(),
+                        "profile" to (spProf.selectedItem?.toString() ?: ""),
+                        "timelimit" to etLimit.text.toString().trim(),
+                        "comment" to etComm.text.toString().trim()
+                    )
+                ) { res ->
+                    wsProgress.visibility = View.GONE
+                    if (res.optBoolean("ok", false)) { toast("User diperbarui"); loadUsers() }
+                    else toast(res.optString("error", "Gagal memperbarui user"))
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun showAddUserDialog() {

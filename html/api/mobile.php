@@ -4,6 +4,7 @@
  */
 session_start();
 error_reporting(0);
+@set_time_limit(60);
 header('Content-Type: application/json; charset=utf-8');
 
 include_once('../include/config.php');
@@ -40,11 +41,13 @@ function api_routers_for($user, $data) {
         if (!isset($data[$r])) continue;
         $host = explode('!', $data[$r][1])[1] ?? '';
         $hname = explode('%', $data[$r][4])[1] ?? $r;
+        $dns = explode('^', $data[$r][5])[1] ?? '';
         $curr = explode('&', $data[$r][6])[1] ?? 'Rp';
         $list[] = array(
             'session' => $r,
             'name' => $hname,
             'host' => $host,
+            'dns' => $dns,
             'currency' => $curr,
         );
     }
@@ -61,7 +64,7 @@ function api_connect($session, $data) {
 
     $API = new RouterosAPI();
     $API->debug = false;
-    $API->timeout = 2;
+    $API->timeout = 5;
     $API->attempts = 2;
     $API->delay = 1;
 
@@ -250,7 +253,7 @@ if ($action === 'router_status') {
         $ip = trim($parts[0]);
         $port = (isset($parts[1]) && is_numeric($parts[1])) ? (int)$parts[1] : 8728;
         if ($ip !== '') {
-            $fp = @fsockopen($ip, $port, $errno, $errstr, 0.8);
+            $fp = @fsockopen($ip, $port, $errno, $errstr, 2.0);
             if ($fp) {
                 fclose($fp);
                 $online = true;
@@ -463,6 +466,45 @@ if ($action === 'generate_vouchers') {
     api_out(array('ok' => true, 'count' => count($created), 'comment' => $commt, 'vouchers' => $created));
 }
 
+if ($action === 'edit_user') {
+    $id = trim($_POST['id'] ?? '');
+    $name = trim($_POST['name'] ?? '');
+    $pass = $_POST['password'] ?? '';
+    $profile = trim($_POST['profile'] ?? '');
+    $timelimit = trim($_POST['timelimit'] ?? '');
+    $comment = trim($_POST['comment'] ?? '');
+    if ($id === '' || $name === '') {
+        $API->disconnect();
+        api_out(array('ok' => false, 'error' => 'ID dan username wajib diisi'), 400);
+    }
+    $params = array('.id' => $id, 'name' => $name, 'password' => $pass);
+    if ($profile !== '') $params['profile'] = $profile;
+    if ($timelimit !== '') $params['limit-uptime'] = $timelimit;
+    if ($comment !== '') $params['comment'] = $comment;
+    $res = $API->comm('/ip/hotspot/user/set', $params);
+    $API->disconnect();
+    if (isset($res['!trap'])) api_out(array('ok' => false, 'error' => $res['!trap'][0]['message'] ?? 'Gagal mengubah user'), 400);
+    api_out(array('ok' => true));
+}
+
+if ($action === 'scheduler') {
+    $rows = $API->comm('/system/scheduler/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'name' => $r['name'] ?? '',
+                'interval' => $r['interval'] ?? '',
+                'next_run' => $r['next-run'] ?? '',
+                'disabled' => (($r['disabled'] ?? 'false') === 'true'),
+            );
+        }
+    }
+    api_out(array('ok' => true, 'scheduler' => $out));
+}
+
 if ($action === 'user_action') {
     $op = $_POST['op'] ?? '';
     $id = $_POST['id'] ?? '';
@@ -490,6 +532,14 @@ if ($action === 'user_action') {
         $API->comm('/ip/hotspot/ip-binding/remove', array('.id' => $id));
     } elseif ($op === 'remove_profile') {
         $API->comm('/ip/hotspot/user/profile/remove', array('.id' => $id));
+    } elseif ($op === 'reset_user') {
+        $API->comm('/ip/hotspot/user/reset-counters', array('.id' => $id));
+    } elseif ($op === 'enable_scheduler') {
+        $API->comm('/system/scheduler/enable', array('.id' => $id));
+    } elseif ($op === 'disable_scheduler') {
+        $API->comm('/system/scheduler/disable', array('.id' => $id));
+    } elseif ($op === 'remove_scheduler') {
+        $API->comm('/system/scheduler/remove', array('.id' => $id));
     } else {
         $API->disconnect();
         api_out(array('ok' => false, 'error' => 'Operasi tidak dikenal'), 400);
