@@ -40,14 +40,16 @@ if (substr($_SERVER["REQUEST_URI"], -9) == "login.php") { header("Location:./");
   .mk-field { margin-bottom: 14px; }
   .mk-field label { display: block; font-size: 12px; color: var(--mk-muted); margin-bottom: 5px; }
   .mk-field input {
-    width: 100%; padding: 9px 11px 9px 38px; background-color: var(--mk-bg2) !important; color: var(--mk-text); font: inherit;
+    width: 100%; padding: 9px 11px 9px 38px !important; background-color: var(--mk-bg2) !important; color: var(--mk-text); font: inherit;
     border: 1px solid var(--mk-line); border-radius: 7px; outline: none;
-    background-repeat: no-repeat !important; background-position: 12px center !important; background-size: 16px !important;
   }
   .mk-field input:focus { border-color: var(--mk-accent); box-shadow: 0 0 0 3px rgba(34,211,238,.15); }
-  .mk-field input[name=user] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8db0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c0-4 4-6 8-6s8 2 8 6'/%3E%3C/svg%3E") !important; }
-  .mk-field input[name=pass] { padding-right: 42px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8db0' stroke-width='2' stroke-linecap='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") !important; }
-  .mk-pass-wrap { position: relative; }
+  .mk-field input[name=pass] { padding-right: 42px !important; }
+  .mk-input-wrap, .mk-pass-wrap { position: relative; }
+  .mk-field-icon {
+    position: absolute; left: 13px; top: 50%; transform: translateY(-50%); z-index: 2;
+    color: var(--mk-muted); font-size: 15px; pointer-events: none; line-height: 1;
+  }
   .mk-pass-toggle {
     position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 2;
     width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
@@ -107,11 +109,15 @@ if (substr($_SERVER["REQUEST_URI"], -9) == "login.php") { header("Location:./");
         <?php } ?>
         <div class="mk-field">
           <label><?= isset($_user_name) ? $_user_name : 'Username'; ?></label>
-          <input type="text" name="user" placeholder="<?= isset($_user_name) ? $_user_name : 'Username'; ?>" required="1" autofocus />
+          <div class="mk-input-wrap">
+            <i class="fa fa-user mk-field-icon"></i>
+            <input type="text" name="user" placeholder="<?= isset($_user_name) ? $_user_name : 'Username'; ?>" required="1" autofocus />
+          </div>
         </div>
         <div class="mk-field">
           <label><?= isset($_password) ? $_password : 'Password'; ?></label>
           <div class="mk-pass-wrap">
+            <i class="fa fa-lock mk-field-icon"></i>
             <input type="password" name="pass" id="mk-login-pass" placeholder="<?= isset($_password) ? $_password : 'Password'; ?>" required="1" />
             <button type="button" class="mk-pass-toggle" id="mk-pass-toggle" aria-label="Tampilkan password" title="Tampilkan / sembunyikan password">
               <i class="fa fa-eye"></i>
