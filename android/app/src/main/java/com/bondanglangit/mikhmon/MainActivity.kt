@@ -124,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     private var currentSession = ""
     private var currentRouterName = ""
     private var currentRouterHost = ""
+    private var currentRouterDns = ""
     private var currentTabId = R.id.nav_dashboard
     private var currentSubModule = ""
     private var lastBackPressed = 0L
@@ -381,10 +382,16 @@ class MainActivity : AppCompatActivity() {
             RowItem("logs", "Hotspot Log", "Log aktivitas login & hotspot MikroTik", "Buka", -1, JSONObject()),
             RowItem("dhcp", "DHCP Leases", "Daftar IP DHCP server MikroTik", "Buka", -1, JSONObject()),
             RowItem("traffic", "Traffic Interface", "Pantau kecepatan TX/RX interface router", "Buka", -1, JSONObject()),
-            RowItem("scheduler", "System Scheduler", "Lihat, aktifkan/nonaktifkan & hapus scheduler", "Buka", -1, JSONObject())
+            RowItem("scheduler", "System Scheduler", "Lihat, aktifkan/nonaktifkan & hapus scheduler", "Buka", -1, JSONObject()),
+            RowItem("ppp_secrets", "PPP Secrets", "Kelola akun PPPoE / PPTP / L2TP", "Buka", -1, JSONObject()),
+            RowItem("ppp_profiles", "PPP Profiles", "Lihat, tambah & hapus profile PPP", "Buka", -1, JSONObject()),
+            RowItem("ppp_active", "PPP Active", "Daftar koneksi PPP yang sedang aktif", "Buka", -1, JSONObject()),
+            RowItem("bulk_delete_comment", "Hapus Voucher by Comment", "Hapus banyak voucher berdasarkan komentar", "Aksi", 0, JSONObject()),
+            RowItem("bulk_delete_expired", "Hapus Voucher Expired", "Bersihkan voucher yang masa aktifnya habis", "Aksi", 0, JSONObject())
         )
         if (currentRole == "admin") {
             items.add(RowItem("admin_users", "Kelola User Web (Admin)", "Tambah, edit masa berlaku & hapus user", "Admin", 1, JSONObject()))
+            items.add(RowItem("weblog", "Log Web (Admin)", "Riwayat login dan perubahan data", "Admin", 1, JSONObject()))
         }
         items.add(RowItem("changepass", "Ganti Password Akun", "Ubah password login BL Mikhmon Anda", "Buka", -1, JSONObject()))
         items.add(RowItem("reboot", "Reboot Router", "Restart router MikroTik yang aktif", "System", 0, JSONObject()))
@@ -442,6 +449,7 @@ class MainActivity : AppCompatActivity() {
         currentSession = item.id
         currentRouterName = item.title
         currentRouterHost = item.raw.optString("host", "")
+        currentRouterDns = item.raw.optString("dns", "")
         tvWsRouter.text = currentRouterName
         tvWsHost.text = "$currentSession · $currentRouterHost"
         allUsers.clear()
@@ -485,6 +493,37 @@ class MainActivity : AppCompatActivity() {
             showChangePasswordDialog()
             return
         }
+        if (id == "bulk_delete_comment") {
+            val et = EditText(this).apply { hint = "Komentar voucher (mis: vc-123-12.03.26)" }
+            AlertDialog.Builder(this)
+                .setTitle("Hapus Voucher by Comment")
+                .setView(LinearLayout(this).apply { setPadding(48, 20, 48, 10); addView(et) })
+                .setPositiveButton("Hapus") { _, _ ->
+                    val c = et.text.toString().trim()
+                    if (c.isEmpty()) { toast("Komentar wajib diisi"); return@setPositiveButton }
+                    wsProgress.visibility = View.VISIBLE
+                    ApiClient.post(this, "remove_users_by_comment", mapOf("session" to currentSession, "comment" to c)) { res ->
+                        wsProgress.visibility = View.GONE
+                        toast(if (res.optBoolean("ok", false)) "${res.optInt("removed", 0)} voucher dihapus" else res.optString("error", "Gagal"))
+                    }
+                }
+                .setNegativeButton("Batal", null).show()
+            return
+        }
+        if (id == "bulk_delete_expired") {
+            AlertDialog.Builder(this)
+                .setTitle("Hapus Semua Voucher Expired?")
+                .setMessage("Voucher dengan limit-uptime 1s (expired) akan dihapus dari MikroTik.")
+                .setPositiveButton("Hapus") { _, _ ->
+                    wsProgress.visibility = View.VISIBLE
+                    ApiClient.post(this, "remove_expired_users", mapOf("session" to currentSession)) { res ->
+                        wsProgress.visibility = View.GONE
+                        toast(if (res.optBoolean("ok", false)) "${res.optInt("removed", 0)} voucher expired dihapus" else res.optString("error", "Gagal"))
+                    }
+                }
+                .setNegativeButton("Batal", null).show()
+            return
+        }
         if (id == "reboot") {
             AlertDialog.Builder(this)
                 .setTitle("Reboot $currentRouterName?")
@@ -504,7 +543,7 @@ class MainActivity : AppCompatActivity() {
         subModuleContainer.visibility = View.VISIBLE
         tvSubSummary.visibility = View.GONE
         btnSubAction.visibility = when (id) {
-            "profiles", "bindings", "admin_users" -> View.VISIBLE
+            "profiles", "bindings", "admin_users", "ppp_secrets", "ppp_profiles" -> View.VISIBLE
             else -> View.GONE
         }
         btnSubAction.setOnClickListener {
@@ -512,6 +551,8 @@ class MainActivity : AppCompatActivity() {
                 "profiles" -> showAddProfileDialog()
                 "bindings" -> showAddBindingDialog()
                 "admin_users" -> showAdminUserDialog(null)
+                "ppp_secrets" -> showAddPppSecretDialog()
+                "ppp_profiles" -> showAddPppProfileDialog()
             }
         }
         loadSubModuleData()
@@ -638,6 +679,51 @@ class MainActivity : AppCompatActivity() {
                     subAdapter.notifyDataSetChanged()
                 }
             }
+            "ppp_secrets" -> {
+                ApiClient.get(this, "ppp_secrets", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("secrets") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val s = arr.getJSONObject(i)
+                        val dis = s.optBoolean("disabled", false)
+                        subRows.add(RowItem(s.optString("id"), s.optString("name"), "Service: ${s.optString("service")} · Profile: ${s.optString("profile")} · IP: ${s.optString("remote_address").ifEmpty { "-" }}", if (dis) "Off" else "Aktif", if (dis) 0 else 1, s))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "ppp_profiles" -> {
+                ApiClient.get(this, "ppp_profiles", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("profiles") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val p = arr.getJSONObject(i)
+                        subRows.add(RowItem(p.optString("id"), p.optString("name"), "Rate: ${p.optString("rate_limit").ifEmpty { "-" }} · Local: ${p.optString("local_address").ifEmpty { "-" }}", "Profile", 1, p))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "ppp_active" -> {
+                ApiClient.get(this, "ppp_active", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("active") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val a = arr.getJSONObject(i)
+                        subRows.add(RowItem(a.optString("id"), a.optString("name"), "${a.optString("address")} · ${a.optString("service")} · Up: ${a.optString("uptime")}", "Kick", 1, a))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "weblog" -> {
+                ApiClient.get(this, "weblog") { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("logs") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val l = arr.getJSONObject(i)
+                        subRows.add(RowItem("$i", "${l.optString("user")} · ${l.optString("aksi")}", "${l.optString("t")} · ${l.optString("detail")}\nIP: ${l.optString("ip")}", "", -1, l))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
             "admin_users" -> {
                 ApiClient.get(this, "admin_users") { res ->
                     finishSubLoad(res)
@@ -728,6 +814,29 @@ class MainActivity : AppCompatActivity() {
                         if (w == 0) performUserAction(toggleOp, item.id) { loadSubModuleData() }
                         else performUserAction("remove_scheduler", item.id) { loadSubModuleData() }
                     }.show()
+            }
+            "ppp_secrets" -> {
+                val dis = item.raw.optBoolean("disabled", false)
+                val toggleOp = if (dis) "enable_pppsecret" else "disable_pppsecret"
+                val toggleLbl = if (dis) "Aktifkan" else "Nonaktifkan"
+                AlertDialog.Builder(this)
+                    .setTitle(item.title)
+                    .setItems(arrayOf(toggleLbl, "Hapus PPP Secret")) { _, w ->
+                        if (w == 0) performUserAction(toggleOp, item.id) { loadSubModuleData() }
+                        else performUserAction("remove_pppsecret", item.id) { loadSubModuleData() }
+                    }.show()
+            }
+            "ppp_profiles" -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Hapus PPP Profile ${item.title}?")
+                    .setPositiveButton("Hapus") { _, _ -> performUserAction("remove_pprofile", item.id) { loadSubModuleData() } }
+                    .setNegativeButton("Batal", null).show()
+            }
+            "ppp_active" -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Putuskan PPP ${item.title}?")
+                    .setPositiveButton("Putuskan") { _, _ -> performUserAction("kick_pactive", item.id) { loadSubModuleData() } }
+                    .setNegativeButton("Batal", null).show()
             }
             "admin_users" -> showAdminUserDialog(item.raw)
         }
@@ -958,6 +1067,44 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showAddPppSecretDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etN = EditText(this).apply { hint = "Username" }
+        val etP = EditText(this).apply { hint = "Password" }
+        val spSvc = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("pppoe", "any", "pptp", "l2tp", "sstp", "ovpn")) }
+        val etProf = EditText(this).apply { hint = "Profile"; setText("default") }
+        box.addView(etN); box.addView(etP); box.addView(spSvc); box.addView(etProf)
+        AlertDialog.Builder(this)
+            .setTitle("Tambah PPP Secret")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                ApiClient.post(this, "add_pppsecret", mapOf("session" to currentSession, "name" to etN.text.toString().trim(), "password" to etP.text.toString(), "service" to (spSvc.selectedItem?.toString() ?: "pppoe"), "profile" to etProf.text.toString().trim())) { res ->
+                    if (res.optBoolean("ok", false)) { toast("PPP Secret ditambahkan"); loadSubModuleData() }
+                    else toast(res.optString("error", "Gagal"))
+                }
+            }
+            .setNegativeButton("Batal", null).show()
+    }
+
+    private fun showAddPppProfileDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etN = EditText(this).apply { hint = "Nama Profile" }
+        val etL = EditText(this).apply { hint = "Local Address (opsional)" }
+        val etR = EditText(this).apply { hint = "Remote Address / Pool (opsional)" }
+        val etRL = EditText(this).apply { hint = "Rate Limit (mis. 10M/10M)" }
+        box.addView(etN); box.addView(etL); box.addView(etR); box.addView(etRL)
+        AlertDialog.Builder(this)
+            .setTitle("Tambah PPP Profile")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                ApiClient.post(this, "add_pppprofile", mapOf("session" to currentSession, "name" to etN.text.toString().trim(), "local_address" to etL.text.toString().trim(), "remote_address" to etR.text.toString().trim(), "rate_limit" to etRL.text.toString().trim())) { res ->
+                    if (res.optBoolean("ok", false)) { toast("PPP Profile ditambahkan"); loadSubModuleData() }
+                    else toast(res.optString("error", "Gagal"))
+                }
+            }
+            .setNegativeButton("Batal", null).show()
+    }
+
     private fun showAddProfileDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
         val etN = EditText(this).apply { hint = "Nama Profile" }
@@ -1107,24 +1254,30 @@ class MainActivity : AppCompatActivity() {
     private fun printVoucherCards(vouchers: List<Pair<String, String>>, profile: String) {
         if (vouchers.isEmpty()) { toast("Tidak ada voucher untuk dicetak"); return }
         val cards = StringBuilder()
+        val scripts = StringBuilder()
         for ((idx, vp) in vouchers.withIndex()) {
             val (u, p) = vp
             val cred = if (u == p || p.isEmpty()) "<b>Kode: $u</b>" else "<b>User: $u</b><br/>Pass: $p"
+            val qrVal = if (currentRouterDns.isNotEmpty()) "http://$currentRouterDns/login?username=$u&password=$p" else u
+            val safeQr = qrVal.replace("'", "")
             cards.append(
                 "<div class='card'><div class='hdr'>$currentRouterName · #${idx + 1}</div>" +
-                "<div class='prof'>$profile</div><div class='cred'>$cred</div></div>"
+                "<div class='row'><canvas id='qr_$idx' width='58' height='58'></canvas>" +
+                "<div class='info'><div class='prof'>$profile</div><div class='cred'>$cred</div></div></div></div>"
             )
+            scripts.append("if(window.QRious){new QRious({element:document.getElementById('qr_$idx'),value:'$safeQr',size:58});}")
         }
-        val html = "<html><head><style>" +
+        val html = "<html><head><script src='https://mikhmon.bondanglangit.com/js/qrious.min.js'></script><style>" +
             "body{font-family:sans-serif;margin:10px;}" +
             ".grid{display:flex;flex-wrap:wrap;gap:8px;}" +
-            ".card{border:1px solid #222;border-radius:6px;padding:8px 10px;width:180px;page-break-inside:avoid;}" +
-            ".hdr{font-size:11px;color:#555;border-bottom:1px solid #ddd;padding-bottom:3px;}" +
-            ".prof{font-size:12px;font-weight:bold;margin:4px 0;}" +
-            ".cred{font-size:14px;font-family:monospace;}" +
-            "</style></head><body><div class='grid'>$cards</div></body></html>"
+            ".card{border:1px solid #222;border-radius:6px;padding:8px;width:210px;page-break-inside:avoid;}" +
+            ".hdr{font-size:10px;color:#555;border-bottom:1px solid #ddd;padding-bottom:3px;margin-bottom:5px;}" +
+            ".row{display:flex;align-items:center;gap:8px;}" +
+            ".prof{font-size:11px;font-weight:bold;margin-bottom:2px;}" +
+            ".cred{font-size:13px;font-family:monospace;}" +
+            "</style></head><body><div class='grid'>$cards</div><script>$scripts</script></body></html>"
 
-        val wv = WebView(this)
+        val wv = WebView(this).apply { settings.javaScriptEnabled = true }
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
@@ -1134,7 +1287,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         printWebView = wv
-        wv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        wv.loadDataWithBaseURL("https://mikhmon.bondanglangit.com/", html, "text/html", "UTF-8", null)
     }
 
     private fun copyToClipboard(label: String, text: String) {

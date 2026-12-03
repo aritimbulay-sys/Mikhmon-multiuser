@@ -240,6 +240,12 @@ if ($action === 'admin_user_save') {
     api_out(array('ok' => false, 'error' => 'Operasi tidak valid'), 400);
 }
 
+if ($action === 'weblog') {
+    if (!um_is_admin($user)) api_out(array('ok' => false, 'error' => 'Khusus Admin'), 403);
+    $rows = function_exists('wl_read') ? wl_read(100) : array();
+    api_out(array('ok' => true, 'logs' => $rows));
+}
+
 $session = $_REQUEST['session'] ?? '';
 if ($session === '' || !um_owns($user, $session)) {
     api_out(array('ok' => false, 'error' => 'Akses router ditolak'), 403);
@@ -540,6 +546,16 @@ if ($action === 'user_action') {
         $API->comm('/system/scheduler/disable', array('.id' => $id));
     } elseif ($op === 'remove_scheduler') {
         $API->comm('/system/scheduler/remove', array('.id' => $id));
+    } elseif ($op === 'enable_pppsecret') {
+        $API->comm('/ppp/secret/enable', array('.id' => $id));
+    } elseif ($op === 'disable_pppsecret') {
+        $API->comm('/ppp/secret/disable', array('.id' => $id));
+    } elseif ($op === 'remove_pppsecret') {
+        $API->comm('/ppp/secret/remove', array('.id' => $id));
+    } elseif ($op === 'remove_pprofile') {
+        $API->comm('/ppp/profile/remove', array('.id' => $id));
+    } elseif ($op === 'kick_pactive') {
+        $API->comm('/ppp/active/remove', array('.id' => $id));
     } else {
         $API->disconnect();
         api_out(array('ok' => false, 'error' => 'Operasi tidak dikenal'), 400);
@@ -766,6 +782,124 @@ if ($action === 'system_power') {
     }
     $API->disconnect();
     api_out(array('ok' => false, 'error' => 'Operasi tidak valid'), 400);
+}
+
+if ($action === 'ppp_secrets') {
+    $rows = $API->comm('/ppp/secret/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'name' => $r['name'] ?? '',
+                'password' => $r['password'] ?? '',
+                'service' => $r['service'] ?? 'any',
+                'profile' => $r['profile'] ?? '',
+                'local_address' => $r['local-address'] ?? '',
+                'remote_address' => $r['remote-address'] ?? '',
+                'disabled' => (($r['disabled'] ?? 'false') === 'true'),
+            );
+        }
+    }
+    api_out(array('ok' => true, 'secrets' => $out));
+}
+
+if ($action === 'add_pppsecret') {
+    $name = trim($_POST['name'] ?? '');
+    $pass = $_POST['password'] ?? '';
+    $service = trim($_POST['service'] ?? 'pppoe');
+    $profile = trim($_POST['profile'] ?? 'default');
+    if ($name === '') { $API->disconnect(); api_out(array('ok' => false, 'error' => 'Nama wajib diisi'), 400); }
+    $res = $API->comm('/ppp/secret/add', array('name' => $name, 'password' => $pass, 'service' => $service, 'profile' => $profile));
+    $API->disconnect();
+    if (isset($res['!trap'])) api_out(array('ok' => false, 'error' => $res['!trap'][0]['message'] ?? 'Gagal menambah PPP secret'), 400);
+    api_out(array('ok' => true));
+}
+
+if ($action === 'ppp_profiles') {
+    $rows = $API->comm('/ppp/profile/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'name' => $r['name'] ?? '',
+                'local_address' => $r['local-address'] ?? '',
+                'remote_address' => $r['remote-address'] ?? '',
+                'rate_limit' => $r['rate-limit'] ?? '',
+            );
+        }
+    }
+    api_out(array('ok' => true, 'profiles' => $out));
+}
+
+if ($action === 'add_pppprofile') {
+    $name = trim($_POST['name'] ?? '');
+    $local = trim($_POST['local_address'] ?? '');
+    $remote = trim($_POST['remote_address'] ?? '');
+    $rate = trim($_POST['rate_limit'] ?? '');
+    if ($name === '') { $API->disconnect(); api_out(array('ok' => false, 'error' => 'Nama wajib diisi'), 400); }
+    $p = array('name' => $name);
+    if ($local !== '') $p['local-address'] = $local;
+    if ($remote !== '') $p['remote-address'] = $remote;
+    if ($rate !== '') $p['rate-limit'] = $rate;
+    $res = $API->comm('/ppp/profile/add', $p);
+    $API->disconnect();
+    if (isset($res['!trap'])) api_out(array('ok' => false, 'error' => $res['!trap'][0]['message'] ?? 'Gagal menambah PPP profile'), 400);
+    api_out(array('ok' => true));
+}
+
+if ($action === 'ppp_active') {
+    $rows = $API->comm('/ppp/active/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'name' => $r['name'] ?? '',
+                'service' => $r['service'] ?? '',
+                'address' => $r['address'] ?? '',
+                'caller_id' => $r['caller-id'] ?? '',
+                'uptime' => isset($r['uptime']) ? formatDTM($r['uptime']) : '0s',
+            );
+        }
+    }
+    api_out(array('ok' => true, 'active' => $out));
+}
+
+if ($action === 'remove_users_by_comment') {
+    $comment = trim($_POST['comment'] ?? '');
+    if ($comment === '') { $API->disconnect(); api_out(array('ok' => false, 'error' => 'Komentar wajib diisi'), 400); }
+    $rows = $API->comm('/ip/hotspot/user/print', array('?comment' => $comment));
+    $cnt = 0;
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            if (!empty($r['.id'])) {
+                $API->comm('/ip/hotspot/user/remove', array('.id' => $r['.id']));
+                $cnt++;
+            }
+        }
+    }
+    $API->disconnect();
+    api_out(array('ok' => true, 'removed' => $cnt));
+}
+
+if ($action === 'remove_expired_users') {
+    $rows = $API->comm('/ip/hotspot/user/print', array('?limit-uptime' => '1s'));
+    $cnt = 0;
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            if (!empty($r['.id'])) {
+                $API->comm('/ip/hotspot/user/remove', array('.id' => $r['.id']));
+                $cnt++;
+            }
+        }
+    }
+    $API->disconnect();
+    api_out(array('ok' => true, 'removed' => $cnt));
 }
 
 $API->disconnect();
