@@ -5,11 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -41,7 +46,7 @@ class MainActivity : AppCompatActivity() {
         val title: String,
         val subtitle: String,
         val badge: String,
-        val status: Int, // -1 unknown, 0 offline/disabled, 1 online/enabled
+        val status: Int, // -1 neutral, 0 offline/disabled, 1 online/enabled
         val raw: JSONObject
     )
 
@@ -100,24 +105,46 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvGenResultBody: TextView
     private lateinit var btnCopyVouchers: Button
     private lateinit var btnShareVouchers: Button
+    private lateinit var btnPrintVouchers: Button
+
+    private lateinit var tabMenu: LinearLayout
+    private lateinit var rvMenu: RecyclerView
+
+    private lateinit var subModuleContainer: LinearLayout
+    private lateinit var btnSubBack: Button
+    private lateinit var tvSubTitle: TextView
+    private lateinit var btnSubAction: Button
+    private lateinit var tvSubSummary: TextView
+    private lateinit var swipeSub: SwipeRefreshLayout
+    private lateinit var rvSub: RecyclerView
 
     private var currentScreen = Screen.LOGIN
+    private var currentUser = ""
+    private var currentRole = "user"
     private var currentSession = ""
     private var currentRouterName = ""
     private var currentRouterHost = ""
     private var currentTabId = R.id.nav_dashboard
+    private var currentSubModule = ""
     private var lastBackPressed = 0L
 
     private val routerRows = mutableListOf<RowItem>()
     private val allUsers = mutableListOf<RowItem>()
     private val filteredUsers = mutableListOf<RowItem>()
     private val activeRows = mutableListOf<RowItem>()
+    private val menuRows = mutableListOf<RowItem>()
+    private val subRows = mutableListOf<RowItem>()
     private val profileNames = mutableListOf<String>()
+    private val lastGeneratedVouchers = mutableListOf<Pair<String, String>>()
+    private var lastGeneratedProfile = ""
     private var lastGeneratedText = ""
+    private var printWebView: WebView? = null
 
     private lateinit var routerAdapter: SimpleRowAdapter
     private lateinit var usersAdapter: SimpleRowAdapter
     private lateinit var activeAdapter: SimpleRowAdapter
+    private lateinit var menuAdapter: SimpleRowAdapter
+    private lateinit var subAdapter: SimpleRowAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -184,6 +211,18 @@ class MainActivity : AppCompatActivity() {
         tvGenResultBody = findViewById(R.id.tvGenResultBody)
         btnCopyVouchers = findViewById(R.id.btnCopyVouchers)
         btnShareVouchers = findViewById(R.id.btnShareVouchers)
+        btnPrintVouchers = findViewById(R.id.btnPrintVouchers)
+
+        tabMenu = findViewById(R.id.tabMenu)
+        rvMenu = findViewById(R.id.rvMenu)
+
+        subModuleContainer = findViewById(R.id.subModuleContainer)
+        btnSubBack = findViewById(R.id.btnSubBack)
+        tvSubTitle = findViewById(R.id.tvSubTitle)
+        btnSubAction = findViewById(R.id.btnSubAction)
+        tvSubSummary = findViewById(R.id.tvSubSummary)
+        swipeSub = findViewById(R.id.swipeSub)
+        rvSub = findViewById(R.id.rvSub)
 
         etUser.setText(ApiClient.getLastUser(this))
         spGenMode.adapter = ArrayAdapter(
@@ -194,23 +233,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupLists() {
-        routerAdapter = SimpleRowAdapter(routerRows) { item ->
-            openRouter(item)
-        }
+        routerAdapter = SimpleRowAdapter(routerRows) { openRouter(it) }
         rvRouters.layoutManager = LinearLayoutManager(this)
         rvRouters.adapter = routerAdapter
 
-        usersAdapter = SimpleRowAdapter(filteredUsers) { item ->
-            showUserActions(item)
-        }
+        usersAdapter = SimpleRowAdapter(filteredUsers) { showUserActions(it) }
         rvUsers.layoutManager = LinearLayoutManager(this)
         rvUsers.adapter = usersAdapter
 
-        activeAdapter = SimpleRowAdapter(activeRows) { item ->
-            confirmKickActive(item)
-        }
+        activeAdapter = SimpleRowAdapter(activeRows) { confirmKickActive(it) }
         rvActive.layoutManager = LinearLayoutManager(this)
         rvActive.adapter = activeAdapter
+
+        menuAdapter = SimpleRowAdapter(menuRows) { openSubModule(it.id, it.title) }
+        rvMenu.layoutManager = LinearLayoutManager(this)
+        rvMenu.adapter = menuAdapter
+
+        subAdapter = SimpleRowAdapter(subRows) { onSubItemClick(it) }
+        rvSub.layoutManager = LinearLayoutManager(this)
+        rvSub.adapter = subAdapter
     }
 
     private fun setupListeners() {
@@ -225,24 +266,23 @@ class MainActivity : AppCompatActivity() {
         swipeDash.setOnRefreshListener { loadDashboard() }
         swipeUsers.setOnRefreshListener { loadUsers() }
         swipeActive.setOnRefreshListener { loadActive() }
+        swipeSub.setOnRefreshListener { loadSubModuleData() }
 
         btnAddSingleUser.setOnClickListener { showAddUserDialog() }
         btnDoGenerate.setOnClickListener { doGenerateVouchers() }
         btnCopyVouchers.setOnClickListener { copyToClipboard("Voucher", lastGeneratedText) }
         btnShareVouchers.setOnClickListener { shareText(lastGeneratedText) }
+        btnPrintVouchers.setOnClickListener { printVoucherCards(lastGeneratedVouchers, lastGeneratedProfile) }
+        btnSubBack.setOnClickListener { closeSubModule() }
 
         etSearchUser.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyUserFilter()
-            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { applyUserFilter() }
             override fun afterTextChanged(s: Editable?) {}
         })
 
         spFilterProfile.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                applyUserFilter()
-            }
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { applyUserFilter() }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
@@ -253,7 +293,9 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentScreen == Screen.WORKSPACE) {
+                if (currentScreen == Screen.WORKSPACE && subModuleContainer.visibility == View.VISIBLE) {
+                    closeSubModule()
+                } else if (currentScreen == Screen.WORKSPACE) {
                     showScreen(Screen.ROUTERS)
                 } else {
                     val now = System.currentTimeMillis()
@@ -261,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                         finish()
                     } else {
                         lastBackPressed = now
-                        Toast.makeText(this@MainActivity, "Tekan sekali lagi untuk keluar", Toast.LENGTH_SHORT).show()
+                        toast("Tekan sekali lagi untuk keluar")
                     }
                 }
             }
@@ -313,16 +355,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleAuthSuccess(res: JSONObject) {
-        val user = res.optString("user", "")
+        currentUser = res.optString("user", "")
+        currentRole = res.optString("role", "user")
         if (res.optBoolean("expired", false)) {
             val exp = res.optString("expires_at", "-")
-            tvExpiredDesc.text = "Halo $user, masa berlaku akun Anda telah habis pada tanggal $exp.\n\nSilakan hubungi Admin untuk memperpanjang masa berlaku akun Anda."
+            tvExpiredDesc.text = "Halo $currentUser, masa berlaku akun Anda telah habis pada tanggal $exp.\n\nSilakan hubungi Admin untuk memperpanjang masa berlaku akun Anda."
             showScreen(Screen.EXPIRED)
             return
         }
-        tvRoutersHeader.text = "BL Mikhmon · $user"
+        tvRoutersHeader.text = "BL Mikhmon · $currentUser"
+        buildWinboxMenu()
         populateRouters(res.optJSONArray("routers") ?: JSONArray())
         showScreen(Screen.ROUTERS)
+    }
+
+    private fun buildWinboxMenu() {
+        menuRows.clear()
+        val items = mutableListOf(
+            RowItem("profiles", "User Profiles", "Lihat, tambah & hapus profile hotspot", "Buka", -1, JSONObject()),
+            RowItem("report_today", "Laporan Penjualan Hari Ini", "Daftar voucher terjual & omzet hari ini", "Buka", -1, JSONObject()),
+            RowItem("report_month", "Laporan Penjualan Bulan Ini", "Rekap transaksi & omzet bulan berjalan", "Buka", -1, JSONObject()),
+            RowItem("hosts", "Hotspot Hosts", "Daftar perangkat terhubung di hotspot", "Buka", -1, JSONObject()),
+            RowItem("cookies", "Hotspot Cookies", "Daftar cookie sesi login hotspot", "Buka", -1, JSONObject()),
+            RowItem("bindings", "IP Bindings", "Bypass / block MAC & IP address", "Buka", -1, JSONObject()),
+            RowItem("logs", "Hotspot Log", "Log aktivitas login & hotspot MikroTik", "Buka", -1, JSONObject()),
+            RowItem("dhcp", "DHCP Leases", "Daftar IP DHCP server MikroTik", "Buka", -1, JSONObject()),
+            RowItem("traffic", "Traffic Interface", "Pantau kecepatan TX/RX interface router", "Buka", -1, JSONObject())
+        )
+        if (currentRole == "admin") {
+            items.add(RowItem("admin_users", "Kelola User Web (Admin)", "Tambah, edit masa berlaku & hapus user", "Admin", 1, JSONObject()))
+        }
+        items.add(RowItem("changepass", "Ganti Password Akun", "Ubah password login BL Mikhmon Anda", "Buka", -1, JSONObject()))
+        items.add(RowItem("reboot", "Reboot Router", "Restart router MikroTik yang aktif", "System", 0, JSONObject()))
+        menuRows.addAll(items)
+        menuAdapter.notifyDataSetChanged()
     }
 
     private fun doLogout() {
@@ -355,7 +421,6 @@ class MainActivity : AppCompatActivity() {
         }
         routerAdapter.notifyDataSetChanged()
 
-        // Cek status online tiap router secara paralel
         for (idx in routerRows.indices) {
             val sess = routerRows[idx].id
             ApiClient.get(this, "router_status", mapOf("session" to sess)) { st ->
@@ -381,7 +446,9 @@ class MainActivity : AppCompatActivity() {
         allUsers.clear()
         filteredUsers.clear()
         activeRows.clear()
+        subRows.clear()
         genResultCard.visibility = View.GONE
+        subModuleContainer.visibility = View.GONE
         showScreen(Screen.WORKSPACE)
         bottomNav.selectedItemId = R.id.nav_dashboard
         switchTab(R.id.nav_dashboard)
@@ -390,19 +457,255 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchTab(tabId: Int) {
         currentTabId = tabId
+        subModuleContainer.visibility = View.GONE
         swipeDash.visibility = if (tabId == R.id.nav_dashboard) View.VISIBLE else View.GONE
         tabUsers.visibility = if (tabId == R.id.nav_users) View.VISIBLE else View.GONE
         swipeActive.visibility = if (tabId == R.id.nav_active) View.VISIBLE else View.GONE
         tabGenerate.visibility = if (tabId == R.id.nav_generate) View.VISIBLE else View.GONE
+        tabMenu.visibility = if (tabId == R.id.nav_menu) View.VISIBLE else View.GONE
         refreshCurrentTab()
     }
 
     private fun refreshCurrentTab() {
+        if (subModuleContainer.visibility == View.VISIBLE) {
+            loadSubModuleData()
+            return
+        }
         when (currentTabId) {
             R.id.nav_dashboard -> loadDashboard()
-            R.id.nav_users -> if (allUsers.isEmpty()) loadUsers() else loadUsers()
+            R.id.nav_users -> loadUsers()
             R.id.nav_active -> loadActive()
             R.id.nav_generate -> if (profileNames.isEmpty()) loadProfiles()
+        }
+    }
+
+    private fun openSubModule(id: String, title: String) {
+        if (id == "changepass") {
+            showChangePasswordDialog()
+            return
+        }
+        if (id == "reboot") {
+            AlertDialog.Builder(this)
+                .setTitle("Reboot $currentRouterName?")
+                .setMessage("Router MikroTik akan di-restart.")
+                .setPositiveButton("Reboot") { _, _ ->
+                    ApiClient.post(this, "system_power", mapOf("session" to currentSession, "op" to "reboot")) { res ->
+                        toast(if (res.optBoolean("ok", false)) "Perintah reboot dikirim" else res.optString("error", "Gagal"))
+                    }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
+        currentSubModule = id
+        tvSubTitle.text = title
+        tabMenu.visibility = View.GONE
+        subModuleContainer.visibility = View.VISIBLE
+        tvSubSummary.visibility = View.GONE
+        btnSubAction.visibility = when (id) {
+            "profiles", "bindings", "admin_users" -> View.VISIBLE
+            else -> View.GONE
+        }
+        btnSubAction.setOnClickListener {
+            when (currentSubModule) {
+                "profiles" -> showAddProfileDialog()
+                "bindings" -> showAddBindingDialog()
+                "admin_users" -> showAdminUserDialog(null)
+            }
+        }
+        loadSubModuleData()
+    }
+
+    private fun closeSubModule() {
+        subModuleContainer.visibility = View.GONE
+        if (currentTabId == R.id.nav_menu) {
+            tabMenu.visibility = View.VISIBLE
+        }
+    }
+
+    private fun loadSubModuleData() {
+        wsProgress.visibility = View.VISIBLE
+        swipeSub.isRefreshing = true
+        subRows.clear()
+        subAdapter.notifyDataSetChanged()
+        tvSubSummary.visibility = View.GONE
+
+        when (currentSubModule) {
+            "profiles" -> {
+                ApiClient.get(this, "profiles_full", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("profiles") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val p = arr.getJSONObject(i)
+                        val price = p.optString("price")
+                        val valStr = p.optString("validity")
+                        val sub = "Rate: ${p.optString("rate_limit").ifEmpty { "-" }} · Shared: ${p.optString("shared_users")}" +
+                            if (valStr.isNotEmpty()) " · Masa: $valStr" else ""
+                        subRows.add(RowItem(p.optString("id"), p.optString("name"), sub, if (price.isNotEmpty()) "Rp $price" else "Profile", 1, p))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "report_today", "report_month" -> {
+                val period = if (currentSubModule == "report_today") "today" else "month"
+                ApiClient.get(this, "selling_report", mapOf("session" to currentSession, "period" to period)) { res ->
+                    finishSubLoad(res)
+                    if (!res.optBoolean("ok", false)) return@get
+                    val curr = res.optString("currency", "Rp")
+                    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+                    val totalStr = nf.format(res.optDouble("total", 0.0).toLong())
+                    tvSubSummary.text = "Total: ${res.optInt("count", 0)} voucher · $curr $totalStr"
+                    tvSubSummary.visibility = View.VISIBLE
+                    val arr = res.optJSONArray("items") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val it = arr.getJSONObject(i)
+                        val pStr = nf.format(it.optDouble("price", 0.0).toLong())
+                        subRows.add(RowItem("$i", it.optString("user"), "${it.optString("date")} ${it.optString("time")} · ${it.optString("profile")}", "$curr $pStr", 1, it))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "hosts" -> {
+                ApiClient.get(this, "hosts", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("hosts") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val h = arr.getJSONObject(i)
+                        val st = if (h.optBoolean("authorized")) "Auth" else if (h.optBoolean("bypassed")) "Bypass" else "Host"
+                        subRows.add(RowItem(h.optString("id"), h.optString("address"), "${h.optString("mac")} · ${h.optString("server")}", st, if (h.optBoolean("authorized")) 1 else -1, h))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "cookies" -> {
+                ApiClient.get(this, "cookies", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("cookies") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val c = arr.getJSONObject(i)
+                        subRows.add(RowItem(c.optString("id"), c.optString("user"), "${c.optString("mac")} · Sisa: ${c.optString("expires_in")}", "Hapus", 1, c))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "bindings" -> {
+                ApiClient.get(this, "bindings", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("bindings") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val b = arr.getJSONObject(i)
+                        val dis = b.optBoolean("disabled", false)
+                        val t = b.optString("mac").ifEmpty { b.optString("address") }.ifEmpty { "Binding" }
+                        subRows.add(RowItem(b.optString("id"), t, "Type: ${b.optString("type")} · IP: ${b.optString("address")} · ${b.optString("comment")}", if (dis) "Off" else b.optString("type"), if (dis) 0 else 1, b))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "logs" -> {
+                ApiClient.get(this, "logs", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("logs") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val l = arr.getJSONObject(i)
+                        subRows.add(RowItem("$i", l.optString("message"), "${l.optString("time")} · ${l.optString("topics")}", "", -1, l))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "dhcp" -> {
+                ApiClient.get(this, "dhcp_leases", mapOf("session" to currentSession)) { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("leases") ?: return@get
+                    for (i in 0 until arr.length()) {
+                        val d = arr.getJSONObject(i)
+                        val bound = d.optString("status") == "bound"
+                        subRows.add(RowItem("$i", "${d.optString("address")} (${d.optString("host_name").ifEmpty { "-" }})", "${d.optString("mac")} · ${d.optString("server")}", d.optString("status"), if (bound) 1 else -1, d))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+            "traffic" -> loadTrafficSub("")
+            "admin_users" -> {
+                ApiClient.get(this, "admin_users") { res ->
+                    finishSubLoad(res)
+                    val arr = res.optJSONArray("users") ?: return@get
+                    val avail = res.optJSONArray("available_routers") ?: JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val u = arr.getJSONObject(i)
+                        u.put("_avail", avail)
+                        val exp = u.optString("expires_at")
+                        val expired = u.optBoolean("expired", false)
+                        val badge = if (u.optString("role") == "admin" || exp.isEmpty()) "Selamanya" else if (expired) "Habis ($exp)" else "s/d $exp"
+                        val rArr = u.optJSONArray("routers") ?: JSONArray()
+                        val rList = (0 until rArr.length()).joinToString(", ") { rArr.getString(it) }
+                        subRows.add(RowItem(u.optString("username"), "${u.optString("username")} (${u.optString("role")})", "Router: ${rList.ifEmpty { "Semua" }}", badge, if (expired) 0 else 1, u))
+                    }
+                    subAdapter.notifyDataSetChanged()
+                }
+            }
+        }
+    }
+
+    private fun loadTrafficSub(iface: String) {
+        val params = mutableMapOf("session" to currentSession)
+        if (iface.isNotEmpty()) params["iface"] = iface
+        ApiClient.get(this, "traffic", params) { res ->
+            finishSubLoad(res)
+            if (!res.optBoolean("ok", false)) return@get
+            val cur = res.optString("iface", "")
+            tvSubSummary.text = "Interface: $cur   |   TX: ${res.optString("tx")}   |   RX: ${res.optString("rx")}"
+            tvSubSummary.visibility = View.VISIBLE
+            subRows.clear()
+            val arr = res.optJSONArray("interfaces") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val n = arr.getString(i)
+                subRows.add(RowItem(n, n, "Tap untuk pantau TX/RX interface ini", if (n == cur) "Aktif" else "Pilih", if (n == cur) 1 else -1, JSONObject().put("iface", n)))
+            }
+            subAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun finishSubLoad(res: JSONObject) {
+        wsProgress.visibility = View.GONE
+        swipeSub.isRefreshing = false
+        if (!res.optBoolean("ok", false)) {
+            toast(res.optString("error", "Gagal memuat data"))
+        }
+    }
+
+    private fun onSubItemClick(item: RowItem) {
+        when (currentSubModule) {
+            "profiles" -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Hapus profile ${item.title}?")
+                    .setPositiveButton("Hapus") { _, _ -> performUserAction("remove_profile", item.id) { loadSubModuleData(); loadProfiles() } }
+                    .setNegativeButton("Batal", null).show()
+            }
+            "hosts" -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Hapus host ${item.title}?")
+                    .setPositiveButton("Hapus") { _, _ -> performUserAction("remove_host", item.id) { loadSubModuleData() } }
+                    .setNegativeButton("Batal", null).show()
+            }
+            "cookies" -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Hapus cookie ${item.title}?")
+                    .setPositiveButton("Hapus") { _, _ -> performUserAction("remove_cookie", item.id) { loadSubModuleData() } }
+                    .setNegativeButton("Batal", null).show()
+            }
+            "bindings" -> {
+                val dis = item.raw.optBoolean("disabled", false)
+                val toggleOp = if (dis) "enable_binding" else "disable_binding"
+                val toggleLbl = if (dis) "Aktifkan" else "Nonaktifkan"
+                AlertDialog.Builder(this)
+                    .setTitle(item.title)
+                    .setItems(arrayOf(toggleLbl, "Hapus Binding")) { _, w ->
+                        if (w == 0) performUserAction(toggleOp, item.id) { loadSubModuleData() }
+                        else performUserAction("remove_binding", item.id) { loadSubModuleData() }
+                    }.show()
+            }
+            "traffic" -> loadTrafficSub(item.id)
+            "admin_users" -> showAdminUserDialog(item.raw)
         }
     }
 
@@ -467,16 +770,7 @@ class MainActivity : AppCompatActivity() {
                 val uptime = u.optString("uptime")
                 val disabled = u.optBoolean("disabled", false)
                 val bytes = "${u.optString("bytes_in")} / ${u.optString("bytes_out")}"
-                allUsers.add(
-                    RowItem(
-                        u.optString("id"),
-                        name,
-                        "Profile: $prof · Up: $uptime · $bytes",
-                        if (disabled) "Off" else "Aktif",
-                        if (disabled) 0 else 1,
-                        u
-                    )
-                )
+                allUsers.add(RowItem(u.optString("id"), name, "Profile: $prof · Up: $uptime · $bytes", if (disabled) "Off" else "Aktif", if (disabled) 0 else 1, u))
             }
             applyUserFilter()
         }
@@ -489,9 +783,7 @@ class MainActivity : AppCompatActivity() {
         for (item in allUsers) {
             val matchQ = q.isEmpty() || item.title.lowercase().contains(q) || item.subtitle.lowercase().contains(q)
             val matchP = selectedProf == "Semua Profile" || item.raw.optString("profile") == selectedProf
-            if (matchQ && matchP) {
-                filteredUsers.add(item)
-            }
+            if (matchQ && matchP) filteredUsers.add(item)
         }
         usersAdapter.notifyDataSetChanged()
     }
@@ -509,16 +801,7 @@ class MainActivity : AppCompatActivity() {
             activeRows.clear()
             for (i in 0 until arr.length()) {
                 val a = arr.getJSONObject(i)
-                activeRows.add(
-                    RowItem(
-                        a.optString("id"),
-                        a.optString("user"),
-                        "${a.optString("address")} · ${a.optString("mac")}\nUp: ${a.optString("uptime")} · ${a.optString("bytes_in")} / ${a.optString("bytes_out")}",
-                        "Kick",
-                        1,
-                        a
-                    )
-                )
+                activeRows.add(RowItem(a.optString("id"), a.optString("user"), "${a.optString("address")} · ${a.optString("mac")}\nUp: ${a.optString("uptime")} · ${a.optString("bytes_in")} / ${a.optString("bytes_out")}", "Kick", 1, a))
             }
             activeAdapter.notifyDataSetChanged()
         }
@@ -532,28 +815,22 @@ class MainActivity : AppCompatActivity() {
         val disabled = u.optBoolean("disabled", false)
         val toggleLabel = if (disabled) "Aktifkan User" else "Nonaktifkan User"
         val toggleOp = if (disabled) "enable" else "disable"
+        val voucherText = if (name == pass || pass.isEmpty()) "Voucher: $name\nProfile: $prof" else "User: $name\nPass: $pass\nProfile: $prof"
 
-        val voucherText = if (name == pass || pass.isEmpty()) {
-            "Voucher: $name\nProfile: $prof"
-        } else {
-            "User: $name\nPass: $pass\nProfile: $prof"
-        }
-
-        val options = arrayOf("Salin Kode Voucher", "Bagikan (WhatsApp/Lainnya)", toggleLabel, "Hapus User")
+        val options = arrayOf("Salin Kode Voucher", "Bagikan (WhatsApp/Lainnya)", "Cetak / PDF Voucher", toggleLabel, "Hapus User")
         AlertDialog.Builder(this)
             .setTitle(name)
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> copyToClipboard("Voucher", voucherText)
                     1 -> shareText(voucherText)
-                    2 -> performUserAction(toggleOp, item.id) { loadUsers() }
-                    3 -> {
+                    2 -> printVoucherCards(listOf(name to pass), prof)
+                    3 -> performUserAction(toggleOp, item.id) { loadUsers() }
+                    4 -> {
                         AlertDialog.Builder(this)
                             .setTitle("Hapus $name?")
                             .setMessage("Voucher ini akan dihapus dari MikroTik.")
-                            .setPositiveButton("Hapus") { _, _ ->
-                                performUserAction("remove", item.id) { loadUsers() }
-                            }
+                            .setPositiveButton("Hapus") { _, _ -> performUserAction("remove", item.id) { loadUsers() } }
                             .setNegativeButton("Batal", null)
                             .show()
                     }
@@ -566,20 +843,14 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Putuskan ${item.title}?")
             .setMessage("Sesi aktif user ini akan di-kick dari hotspot.")
-            .setPositiveButton("Putuskan") { _, _ ->
-                performUserAction("kick_active", item.id) { loadActive() }
-            }
+            .setPositiveButton("Putuskan") { _, _ -> performUserAction("kick_active", item.id) { loadActive() } }
             .setNegativeButton("Batal", null)
             .show()
     }
 
     private fun performUserAction(op: String, id: String, onDone: () -> Unit) {
         wsProgress.visibility = View.VISIBLE
-        ApiClient.post(
-            this,
-            "user_action",
-            mapOf("session" to currentSession, "op" to op, "id" to id)
-        ) { res ->
+        ApiClient.post(this, "user_action", mapOf("session" to currentSession, "op" to op, "id" to id)) { res ->
             wsProgress.visibility = View.GONE
             if (res.optBoolean("ok", false)) {
                 toast("Berhasil")
@@ -591,50 +862,137 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddUserDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 10)
-        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
         val etName = EditText(this).apply { hint = "Username" }
         val etPwd = EditText(this).apply { hint = "Password (samakan untuk voucher)" }
-        val spProf = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, profileNames)
-        }
+        val spProf = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, profileNames) }
         val etLimit = EditText(this).apply { hint = "Time limit (opsional, mis. 1h)" }
-        box.addView(etName)
-        box.addView(etPwd)
-        box.addView(spProf)
-        box.addView(etLimit)
+        box.addView(etName); box.addView(etPwd); box.addView(spProf); box.addView(etLimit)
 
         AlertDialog.Builder(this)
             .setTitle("Tambah User Hotspot")
             .setView(box)
             .setPositiveButton("Simpan") { _, _ ->
                 val n = etName.text.toString().trim()
-                val pw = etPwd.text.toString()
-                val pr = spProf.selectedItem?.toString() ?: "default"
-                val tl = etLimit.text.toString().trim()
-                if (n.isEmpty()) {
-                    toast("Username wajib diisi")
-                    return@setPositiveButton
-                }
+                if (n.isEmpty()) { toast("Username wajib diisi"); return@setPositiveButton }
                 wsProgress.visibility = View.VISIBLE
                 ApiClient.post(
                     this,
                     "add_user",
-                    mapOf("session" to currentSession, "name" to n, "password" to pw, "profile" to pr, "timelimit" to tl)
+                    mapOf("session" to currentSession, "name" to n, "password" to etPwd.text.toString(), "profile" to (spProf.selectedItem?.toString() ?: "default"), "timelimit" to etLimit.text.toString().trim())
                 ) { res ->
                     wsProgress.visibility = View.GONE
-                    if (res.optBoolean("ok", false)) {
-                        toast("User $n ditambahkan")
-                        loadUsers()
-                    } else {
-                        toast(res.optString("error", "Gagal menambah user"))
-                    }
+                    if (res.optBoolean("ok", false)) { toast("User $n ditambahkan"); loadUsers() }
+                    else toast(res.optString("error", "Gagal menambah user"))
                 }
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    private fun showAddProfileDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etN = EditText(this).apply { hint = "Nama Profile" }
+        val etS = EditText(this).apply { hint = "Shared Users (mis. 1)"; setText("1"); inputType = InputType.TYPE_CLASS_NUMBER }
+        val etR = EditText(this).apply { hint = "Rate Limit (mis. 2M/2M)" }
+        box.addView(etN); box.addView(etS); box.addView(etR)
+        AlertDialog.Builder(this)
+            .setTitle("Tambah User Profile")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                ApiClient.post(this, "add_profile", mapOf("session" to currentSession, "name" to etN.text.toString().trim(), "shared_users" to etS.text.toString().trim(), "rate_limit" to etR.text.toString().trim())) { res ->
+                    if (res.optBoolean("ok", false)) { toast("Profile ditambahkan"); loadSubModuleData(); loadProfiles() }
+                    else toast(res.optString("error", "Gagal"))
+                }
+            }
+            .setNegativeButton("Batal", null).show()
+    }
+
+    private fun showAddBindingDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etMac = EditText(this).apply { hint = "MAC Address (mis. AA:BB:CC:DD:EE:FF)" }
+        val etAddr = EditText(this).apply { hint = "IP Address (opsional)" }
+        val spType = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("bypassed", "regular", "blocked")) }
+        val etComm = EditText(this).apply { hint = "Komentar (opsional)" }
+        box.addView(etMac); box.addView(etAddr); box.addView(spType); box.addView(etComm)
+        AlertDialog.Builder(this)
+            .setTitle("Tambah IP Binding")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                ApiClient.post(this, "add_binding", mapOf("session" to currentSession, "mac" to etMac.text.toString().trim(), "address" to etAddr.text.toString().trim(), "type" to (spType.selectedItem?.toString() ?: "bypassed"), "comment" to etComm.text.toString().trim())) { res ->
+                    if (res.optBoolean("ok", false)) { toast("IP Binding ditambahkan"); loadSubModuleData() }
+                    else toast(res.optString("error", "Gagal"))
+                }
+            }
+            .setNegativeButton("Batal", null).show()
+    }
+
+    private fun showAdminUserDialog(existing: JSONObject?) {
+        val isEdit = existing != null
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etU = EditText(this).apply {
+            hint = "Username"
+            if (isEdit) { setText(existing!!.optString("username")); isEnabled = false }
+        }
+        val etP = EditText(this).apply { hint = if (isEdit) "Password baru (kosongkan jika tetap)" else "Password" }
+        val etExp = EditText(this).apply {
+            hint = "Masa berlaku (YYYY-MM-DD, kosong = selamanya)"
+            if (isEdit) setText(existing!!.optString("expires_at"))
+        }
+        val etRouters = EditText(this).apply {
+            hint = "Router (pisah koma, mis: luwe-hilir,bumban)"
+            if (isEdit) {
+                val arr = existing!!.optJSONArray("routers") ?: JSONArray()
+                setText((0 until arr.length()).joinToString(",") { arr.getString(it) })
+            }
+        }
+        box.addView(etU); box.addView(etP); box.addView(etExp); box.addView(etRouters)
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (isEdit) "Edit User: ${existing!!.optString("username")}" else "Tambah User Web")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                val params = mutableMapOf(
+                    "op" to if (isEdit) "edit" else "add",
+                    "username" to etU.text.toString().trim(),
+                    "password" to etP.text.toString(),
+                    "role" to if (isEdit) existing!!.optString("role", "user") else "user",
+                    "expires_at" to etExp.text.toString().trim(),
+                    "routers" to etRouters.text.toString().trim()
+                )
+                ApiClient.post(this, "admin_user_save", params) { res ->
+                    if (res.optBoolean("ok", false)) { toast("Tersimpan"); loadSubModuleData() }
+                    else toast(res.optString("error", "Gagal"))
+                }
+            }
+            .setNegativeButton("Batal", null)
+
+        if (isEdit && existing!!.optString("username") != "admin" && existing.optString("username") != currentUser) {
+            builder.setNeutralButton("Hapus") { _, _ ->
+                ApiClient.post(this, "admin_user_save", mapOf("op" to "delete", "username" to existing.optString("username"))) { res ->
+                    if (res.optBoolean("ok", false)) { toast("User dihapus"); loadSubModuleData() }
+                    else toast(res.optString("error", "Gagal"))
+                }
+            }
+        }
+        builder.show()
+    }
+
+    private fun showChangePasswordDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 10) }
+        val etOld = EditText(this).apply { hint = "Password Lama"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val etNew = EditText(this).apply { hint = "Password Baru"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        box.addView(etOld); box.addView(etNew)
+        AlertDialog.Builder(this)
+            .setTitle("Ganti Password Akun")
+            .setView(box)
+            .setPositiveButton("Simpan") { _, _ ->
+                ApiClient.post(this, "change_password", mapOf("old_pass" to etOld.text.toString(), "new_pass" to etNew.text.toString())) { res ->
+                    if (res.optBoolean("ok", false)) toast("Password berhasil diubah")
+                    else toast(res.optString("error", "Gagal mengubah password"))
+                }
+            }
+            .setNegativeButton("Batal", null).show()
     }
 
     private fun doGenerateVouchers() {
@@ -651,17 +1009,7 @@ class MainActivity : AppCompatActivity() {
         ApiClient.post(
             this,
             "generate_vouchers",
-            mapOf(
-                "session" to currentSession,
-                "qty" to qty,
-                "mode" to mode,
-                "userl" to len,
-                "prefix" to prefix,
-                "char" to "mix",
-                "profile" to prof,
-                "timelimit" to limit,
-                "comment" to comment
-            )
+            mapOf("session" to currentSession, "qty" to qty, "mode" to mode, "userl" to len, "prefix" to prefix, "char" to "mix", "profile" to prof, "timelimit" to limit, "comment" to comment)
         ) { res ->
             wsProgress.visibility = View.GONE
             btnDoGenerate.isEnabled = true
@@ -670,11 +1018,14 @@ class MainActivity : AppCompatActivity() {
                 return@post
             }
             val arr = res.optJSONArray("vouchers") ?: JSONArray()
+            lastGeneratedVouchers.clear()
+            lastGeneratedProfile = prof
             val sb = StringBuilder()
             for (i in 0 until arr.length()) {
                 val v = arr.getJSONObject(i)
                 val u = v.optString("user")
                 val p = v.optString("password")
+                lastGeneratedVouchers.add(u to p)
                 if (u == p) sb.append("${i + 1}. $u\n") else sb.append("${i + 1}. $u / $p\n")
             }
             lastGeneratedText = "Voucher $currentRouterName ($prof)\n" + sb.toString().trim()
@@ -683,6 +1034,39 @@ class MainActivity : AppCompatActivity() {
             genResultCard.visibility = View.VISIBLE
             toast("${arr.length()} voucher dibuat")
         }
+    }
+
+    private fun printVoucherCards(vouchers: List<Pair<String, String>>, profile: String) {
+        if (vouchers.isEmpty()) { toast("Tidak ada voucher untuk dicetak"); return }
+        val cards = StringBuilder()
+        for ((idx, vp) in vouchers.withIndex()) {
+            val (u, p) = vp
+            val cred = if (u == p || p.isEmpty()) "<b>Kode: $u</b>" else "<b>User: $u</b><br/>Pass: $p"
+            cards.append(
+                "<div class='card'><div class='hdr'>$currentRouterName · #${idx + 1}</div>" +
+                "<div class='prof'>$profile</div><div class='cred'>$cred</div></div>"
+            )
+        }
+        val html = "<html><head><style>" +
+            "body{font-family:sans-serif;margin:10px;}" +
+            ".grid{display:flex;flex-wrap:wrap;gap:8px;}" +
+            ".card{border:1px solid #222;border-radius:6px;padding:8px 10px;width:180px;page-break-inside:avoid;}" +
+            ".hdr{font-size:11px;color:#555;border-bottom:1px solid #ddd;padding-bottom:3px;}" +
+            ".prof{font-size:12px;font-weight:bold;margin:4px 0;}" +
+            ".cred{font-size:14px;font-family:monospace;}" +
+            "</style></head><body><div class='grid'>$cards</div></body></html>"
+
+        val wv = WebView(this)
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
+                val job = "BL Mikhmon Voucher ($profile)"
+                pm.print(job, wv.createPrintDocumentAdapter(job), PrintAttributes.Builder().build())
+                printWebView = null
+            }
+        }
+        printWebView = wv
+        wv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
     }
 
     private fun copyToClipboard(label: String, text: String) {

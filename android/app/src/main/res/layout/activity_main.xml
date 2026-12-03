@@ -645,26 +645,128 @@
                                 android:id="@+id/btnCopyVouchers"
                                 android:layout_width="0dp"
                                 android:layout_height="42dp"
-                                android:layout_marginEnd="6dp"
+                                android:layout_marginEnd="4dp"
                                 android:layout_weight="1"
                                 android:backgroundTint="#1e293b"
-                                android:text="Salin Semua"
+                                android:text="Salin"
                                 android:textColor="#e6edf7" />
 
                             <Button
                                 android:id="@+id/btnShareVouchers"
                                 android:layout_width="0dp"
                                 android:layout_height="42dp"
-                                android:layout_marginStart="6dp"
+                                android:layout_marginHorizontal="4dp"
                                 android:layout_weight="1"
                                 android:backgroundTint="#22c55e"
                                 android:text="Bagikan"
                                 android:textColor="#04111f"
                                 android:textStyle="bold" />
+
+                            <Button
+                                android:id="@+id/btnPrintVouchers"
+                                android:layout_width="0dp"
+                                android:layout_height="42dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#3b82f6"
+                                android:text="Cetak"
+                                android:textColor="#ffffff"
+                                android:textStyle="bold" />
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
+
+            <!-- TAB 4: WINBOX MENU & SUB-MODULES -->
+            <LinearLayout
+                android:id="@+id/tabMenu"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvMenu"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="10dp" />
+            </LinearLayout>
+
+            <!-- SUB-MODULE SCREEN -->
+            <LinearLayout
+                android:id="@+id/subModuleContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:background="#131b26"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp">
+
+                    <Button
+                        android:id="@+id/btnSubBack"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:backgroundTint="#1e293b"
+                        android:text="&lt; Menu"
+                        android:textColor="#e6edf7"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvSubTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="10dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Modul"
+                        android:textColor="#22d3ee"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnSubAction"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:backgroundTint="#22d3ee"
+                        android:text="+ Tambah"
+                        android:textColor="#04111f"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvSubSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#101722"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:textColor="#86efac"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                    android:id="@+id/swipeSub"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvSub"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="8dp" />
+                </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+            </LinearLayout>
         </FrameLayout>
 
         <com.google.android.material.bottomnavigation.BottomNavigationView

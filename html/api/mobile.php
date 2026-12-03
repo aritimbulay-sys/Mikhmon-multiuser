@@ -166,6 +166,77 @@ if ($action === 'routers') {
     api_out(array('ok' => true, 'routers' => api_routers_for($user, $data)));
 }
 
+if ($action === 'change_password') {
+    $oldp = $_POST['old_pass'] ?? '';
+    $newp = $_POST['new_pass'] ?? '';
+    if ($newp === '' || !um_auth($user, $oldp)) {
+        api_out(array('ok' => false, 'error' => 'Password lama salah atau password baru kosong'), 400);
+    }
+    um_change_password($user, $newp);
+    if (function_exists('wl_log')) wl_log('ganti_password', 'android berhasil', $user);
+    api_out(array('ok' => true));
+}
+
+if ($action === 'admin_users') {
+    if (!um_is_admin($user)) api_out(array('ok' => false, 'error' => 'Khusus Admin'), 403);
+    $all = um_load();
+    $out = array();
+    foreach ($all as $uname => $info) {
+        $out[] = array(
+            'username' => $uname,
+            'role' => um_role($uname),
+            'expires_at' => um_get_expiry($uname),
+            'expired' => um_is_expired($uname),
+            'routers' => $info['routers'] ?? array(),
+        );
+    }
+    $avail = array();
+    foreach ($data as $k => $v) {
+        if ($k !== 'mikhmon' && strpos($k, 'new-') !== 0) $avail[] = $k;
+    }
+    api_out(array('ok' => true, 'users' => $out, 'available_routers' => $avail));
+}
+
+if ($action === 'admin_user_save') {
+    if (!um_is_admin($user)) api_out(array('ok' => false, 'error' => 'Khusus Admin'), 403);
+    $op = $_POST['op'] ?? '';
+    $target = trim($_POST['username'] ?? '');
+    if ($target === '') api_out(array('ok' => false, 'error' => 'Username wajib diisi'), 400);
+
+    if ($op === 'delete') {
+        if (!um_delete_user($target)) api_out(array('ok' => false, 'error' => 'User tidak dapat dihapus'), 400);
+        if (function_exists('wl_log')) wl_log('hapus_user', 'android ' . $target, $user);
+        api_out(array('ok' => true));
+    } elseif ($op === 'add') {
+        $pw = $_POST['password'] ?? '';
+        $rl = ($_POST['role'] ?? 'user') === 'admin' ? 'admin' : 'user';
+        $exp = trim($_POST['expires_at'] ?? '');
+        $rlist = array_filter(array_map('trim', explode(',', $_POST['routers'] ?? '')));
+        if ($pw === '' || !um_add_user($target, $pw, $rl)) {
+            api_out(array('ok' => false, 'error' => 'Gagal menambah user (sudah ada atau password kosong)'), 400);
+        }
+        if ($rl === 'user') {
+            um_set_routers($target, $rlist);
+            if ($exp !== '') um_set_expiry($target, $exp);
+        }
+        if (function_exists('wl_log')) wl_log('tambah_user', 'android ' . $target . ' (' . $rl . ')', $user);
+        api_out(array('ok' => true));
+    } elseif ($op === 'edit') {
+        $pw = $_POST['password'] ?? '';
+        $exp = trim($_POST['expires_at'] ?? '');
+        $rlist = array_filter(array_map('trim', explode(',', $_POST['routers'] ?? '')));
+        if (um_get($target) === null) api_out(array('ok' => false, 'error' => 'User tidak ditemukan'), 404);
+        if ($pw !== '') um_change_password($target, $pw);
+        if (!um_is_admin($target)) {
+            if (!empty($rlist)) um_set_routers($target, $rlist);
+            um_set_expiry($target, $exp);
+        }
+        if (function_exists('wl_log')) wl_log('ubah_user', 'android ' . $target . ($exp !== '' ? ' exp=' . $exp : ''), $user);
+        api_out(array('ok' => true));
+    }
+    api_out(array('ok' => false, 'error' => 'Operasi tidak valid'), 400);
+}
+
 $session = $_REQUEST['session'] ?? '';
 if ($session === '' || !um_owns($user, $session)) {
     api_out(array('ok' => false, 'error' => 'Akses router ditolak'), 403);
@@ -407,12 +478,244 @@ if ($action === 'user_action') {
         $API->comm('/ip/hotspot/user/remove', array('.id' => $id));
     } elseif ($op === 'kick_active') {
         $API->comm('/ip/hotspot/active/remove', array('.id' => $id));
+    } elseif ($op === 'remove_host') {
+        $API->comm('/ip/hotspot/host/remove', array('.id' => $id));
+    } elseif ($op === 'remove_cookie') {
+        $API->comm('/ip/hotspot/cookie/remove', array('.id' => $id));
+    } elseif ($op === 'enable_binding') {
+        $API->comm('/ip/hotspot/ip-binding/enable', array('.id' => $id));
+    } elseif ($op === 'disable_binding') {
+        $API->comm('/ip/hotspot/ip-binding/disable', array('.id' => $id));
+    } elseif ($op === 'remove_binding') {
+        $API->comm('/ip/hotspot/ip-binding/remove', array('.id' => $id));
+    } elseif ($op === 'remove_profile') {
+        $API->comm('/ip/hotspot/user/profile/remove', array('.id' => $id));
     } else {
         $API->disconnect();
         api_out(array('ok' => false, 'error' => 'Operasi tidak dikenal'), 400);
     }
     $API->disconnect();
     api_out(array('ok' => true));
+}
+
+if ($action === 'profiles_full') {
+    $rows = $API->comm('/ip/hotspot/user/profile/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $onlogin = $r['on-login'] ?? '';
+            $price = '';
+            $validity = '';
+            if (strpos($onlogin, ':put (",') !== false) {
+                $parts = explode(',', $onlogin);
+                $price = trim($parts[2] ?? '');
+                $validity = trim($parts[3] ?? '');
+            }
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'name' => $r['name'] ?? '',
+                'rate_limit' => $r['rate-limit'] ?? '',
+                'shared_users' => $r['shared-users'] ?? '1',
+                'price' => $price,
+                'validity' => $validity,
+            );
+        }
+    }
+    api_out(array('ok' => true, 'profiles' => $out));
+}
+
+if ($action === 'add_profile') {
+    $name = trim($_POST['name'] ?? '');
+    $shared = trim($_POST['shared_users'] ?? '1');
+    $rate = trim($_POST['rate_limit'] ?? '');
+    if ($name === '') {
+        $API->disconnect();
+        api_out(array('ok' => false, 'error' => 'Nama profile wajib diisi'), 400);
+    }
+    $params = array('name' => $name, 'shared-users' => $shared);
+    if ($rate !== '') $params['rate-limit'] = $rate;
+    $res = $API->comm('/ip/hotspot/user/profile/add', $params);
+    $API->disconnect();
+    if (isset($res['!trap'])) api_out(array('ok' => false, 'error' => $res['!trap'][0]['message'] ?? 'Gagal menambah profile'), 400);
+    api_out(array('ok' => true));
+}
+
+if ($action === 'hosts') {
+    $rows = $API->comm('/ip/hotspot/host/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'mac' => $r['mac-address'] ?? '',
+                'address' => $r['address'] ?? '',
+                'to_address' => $r['to-address'] ?? '',
+                'server' => $r['server'] ?? '',
+                'authorized' => (($r['authorized'] ?? 'false') === 'true'),
+                'bypassed' => (($r['bypassed'] ?? 'false') === 'true'),
+                'comment' => $r['comment'] ?? '',
+            );
+        }
+    }
+    api_out(array('ok' => true, 'hosts' => $out));
+}
+
+if ($action === 'cookies') {
+    $rows = $API->comm('/ip/hotspot/cookie/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'user' => $r['user'] ?? '',
+                'mac' => $r['mac-address'] ?? '',
+                'expires_in' => $r['expires-in'] ?? '',
+            );
+        }
+    }
+    api_out(array('ok' => true, 'cookies' => $out));
+}
+
+if ($action === 'bindings') {
+    $rows = $API->comm('/ip/hotspot/ip-binding/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'id' => $r['.id'] ?? '',
+                'mac' => $r['mac-address'] ?? '',
+                'address' => $r['address'] ?? '',
+                'to_address' => $r['to-address'] ?? '',
+                'type' => $r['type'] ?? 'regular',
+                'comment' => $r['comment'] ?? '',
+                'disabled' => (($r['disabled'] ?? 'false') === 'true'),
+            );
+        }
+    }
+    api_out(array('ok' => true, 'bindings' => $out));
+}
+
+if ($action === 'add_binding') {
+    $mac = trim($_POST['mac'] ?? '');
+    $addr = trim($_POST['address'] ?? '');
+    $type = trim($_POST['type'] ?? 'bypassed');
+    $comment = trim($_POST['comment'] ?? '');
+    $params = array('type' => $type);
+    if ($mac !== '') $params['mac-address'] = $mac;
+    if ($addr !== '') $params['address'] = $addr;
+    if ($comment !== '') $params['comment'] = $comment;
+    $res = $API->comm('/ip/hotspot/ip-binding/add', $params);
+    $API->disconnect();
+    if (isset($res['!trap'])) api_out(array('ok' => false, 'error' => $res['!trap'][0]['message'] ?? 'Gagal menambah IP binding'), 400);
+    api_out(array('ok' => true));
+}
+
+if ($action === 'logs') {
+    $rows = $API->comm('/log/print', array('?topics' => 'hotspot,info,debug'));
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach (array_slice(array_reverse($rows), 0, 80) as $r) {
+            $out[] = array(
+                'time' => $r['time'] ?? '',
+                'topics' => $r['topics'] ?? '',
+                'message' => $r['message'] ?? '',
+            );
+        }
+    }
+    api_out(array('ok' => true, 'logs' => $out));
+}
+
+if ($action === 'dhcp_leases') {
+    $rows = $API->comm('/ip/dhcp-server/lease/print');
+    $API->disconnect();
+    $out = array();
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            $out[] = array(
+                'address' => $r['address'] ?? '',
+                'mac' => $r['mac-address'] ?? '',
+                'host_name' => $r['host-name'] ?? '',
+                'status' => $r['status'] ?? '',
+                'server' => $r['server'] ?? '',
+            );
+        }
+    }
+    api_out(array('ok' => true, 'leases' => $out));
+}
+
+if ($action === 'traffic') {
+    $iface = trim($_REQUEST['iface'] ?? '');
+    $ifaces = $API->comm('/interface/print');
+    $names = array();
+    if (is_array($ifaces)) {
+        foreach ($ifaces as $if) {
+            if (!empty($if['name'])) $names[] = $if['name'];
+        }
+    }
+    if ($iface === '' && !empty($names)) $iface = $names[0];
+    $tx = '0 bps';
+    $rx = '0 bps';
+    if ($iface !== '') {
+        $mon = $API->comm('/interface/monitor-traffic', array('interface' => $iface, 'once' => ''));
+        $tx = formatBites((float)($mon[0]['tx-bits-per-second'] ?? 0), 2);
+        $rx = formatBites((float)($mon[0]['rx-bits-per-second'] ?? 0), 2);
+    }
+    $API->disconnect();
+    api_out(array('ok' => true, 'iface' => $iface, 'interfaces' => $names, 'tx' => $tx, 'rx' => $rx));
+}
+
+if ($action === 'selling_report') {
+    $period = $_REQUEST['period'] ?? 'today';
+    $clock = $API->comm('/system/clock/print')[0] ?? array();
+    $tz = $clock['time-zone-name'] ?? 'Asia/Jakarta';
+    if ($tz !== '') @date_default_timezone_set($tz);
+    $thisD = str_pad(date('d'), 2, '0', STR_PAD_LEFT);
+    $thisM = strtolower(date('M'));
+    $thisY = date('Y');
+    $idhr = $thisM . '/' . $thisD . '/' . $thisY;
+    $idbl = $thisM . $thisY;
+    $sales = mk_sales_cached($API, $session, $idbl, 60);
+    $API->disconnect();
+
+    $curr = explode('&', $data[$session][6] ?? '')[1] ?? 'Rp';
+    $items = array();
+    $total = 0;
+    foreach (array_reverse($sales) as $row) {
+        $p = explode('-|-', $row['name'] ?? '');
+        $d = $p[0] ?? '';
+        if ($period === 'today' && $d !== $idhr) continue;
+        $price = (float)($p[3] ?? 0);
+        $total += $price;
+        $items[] = array(
+            'date' => $d,
+            'time' => $p[1] ?? '',
+            'user' => $p[2] ?? '',
+            'price' => $price,
+            'profile' => $p[7] ?? '',
+        );
+        if (count($items) >= 200) break;
+    }
+    api_out(array('ok' => true, 'currency' => $curr, 'count' => count($items), 'total' => $total, 'items' => $items));
+}
+
+if ($action === 'system_power') {
+    $op = $_POST['op'] ?? '';
+    if ($op === 'reboot') {
+        $API->comm('/system/reboot');
+        $API->disconnect();
+        api_out(array('ok' => true));
+    } elseif ($op === 'shutdown') {
+        $API->comm('/system/shutdown');
+        $API->disconnect();
+        api_out(array('ok' => true));
+    }
+    $API->disconnect();
+    api_out(array('ok' => false, 'error' => 'Operasi tidak valid'), 400);
 }
 
 $API->disconnect();
